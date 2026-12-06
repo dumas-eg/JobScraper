@@ -1,44 +1,29 @@
-# Coordina y ejecuta en paralelo los scrapers de las distintas plataformas.
+from concurrent.futures import ThreadPoolExecutor
+from time import monotonic
 
-import concurrent.futures
+from backend.scraper import SourceResult
 from backend.scraper.parsers import computrabajo, linkedin
 
-# Diccionario de funciones de scraping
 SCRAPERS = {
-    "computrabajo": computrabajo.scrape,
-    "linkedin": linkedin.scrape,
+    "Computrabajo": computrabajo.scrape,
+    "LinkedIn": linkedin.scrape,
 }
+_retry_at: dict[str, tuple[float, int | None]] = {}
 
-# Ejecuta todos los scrapers en paralelo y consolida los resultados eliminando duplicados
-def run_all(query: str, location: str = "Peru", max_pages: int = 2) -> list[dict]:
-    all_jobs = []
-    seen_ids = set()
 
-    # Función interna para ejecutar un scraper de forma segura capturando errores
-    def run_scraper(name: str, fn) -> list[dict]:
-        print(f"[Engine] Iniciando {name}...")
+def run_all(query: str, location: str, max_pages: int, sources: list[str]) -> dict[str, SourceResult]:
+    def run_scraper(name: str) -> SourceResult:
+        retry_time, http_status = _retry_at.get(name, (0, None))
+        remaining = retry_time - monotonic()
+        if remaining > 0:
+            return SourceResult(issue="access", retry_after=remaining, http_status=http_status)
         try:
-            results = fn(query=query, location=location, max_pages=max_pages)
-            print(f"[Engine] {name}: {len(results)} ofertas encontradas")
-            return results
-        except Exception as e:
-            print(f"[Engine] {name} falló: {e}")
-            return []
+            result = SCRAPERS[name](query=query, location=location, max_pages=max_pages)
+        except Exception:
+            return SourceResult(issue="unavailable")
+        if result.retry_after:
+            _retry_at[name] = (monotonic() + result.retry_after, result.http_status)
+        return result
 
-    # Ejecución paralela utilizando un pool de hilos
-    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as executor:
-        futures = {
-            executor.submit(run_scraper, name, fn): name
-            for name, fn in SCRAPERS.items()
-        }
-        # Recopila los resultados a medida que cada scraper finaliza
-        for future in concurrent.futures.as_completed(futures):
-            jobs = future.result()
-            for job in jobs:
-                # Evita ofertas repetidas mediante su ID único
-                if job and job.get("id") and job["id"] not in seen_ids:
-                    seen_ids.add(job["id"])
-                    all_jobs.append(job)
-
-    print(f"[Engine] Total: {len(all_jobs)} ofertas únicas")
-    return all_jobs
+    with ThreadPoolExecutor(max_workers=len(sources)) as executor:
+        return dict(zip(sources, executor.map(run_scraper, sources)))

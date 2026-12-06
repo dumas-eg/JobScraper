@@ -1,4 +1,4 @@
-﻿.env
+.env
 .env.*
 !.env.example
 .venv/
@@ -7,3 +7,5 @@ node_modules/
 dist/
 __pycache__/
 *.pyc
+*.pem
+*.key

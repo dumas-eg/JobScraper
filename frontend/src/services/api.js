@@ -1,6 +1,6 @@
 import axios from "axios";
 
-const BASE_URL = "http://localhost:8000/api";
+const BASE_URL = "/api";
 
 // Cliente Axios con URL base del backend
 export const api = axios.create({
@@ -28,11 +28,9 @@ function buildSearchPayload(searchParams = {}) {
 // Convierte el perfil del usuario al esquema EXACTO del backend:
 // UserProfile => { title: str (requerido), salary_min?, salary_max?, modality?,
 //                  location?, experience?, keywords: list[str] }
-// "title" es obligatorio en el backend: se toma del perfil, de la búsqueda o de la carrera.
-function buildProfilePayload(profile = {}, search = {}) {
-    const title = String(
-        profile.title ?? search.query ?? profile.career ?? ""
-    ).trim();
+// El objetivo profesional y la ubicación para el puntaje pertenecen al perfil.
+export function buildProfilePayload(profile = {}) {
+    const title = [profile.title, profile.career].map((value) => String(value ?? "").trim()).find(Boolean) || "";
 
     const keywordsSource = Array.isArray(profile.keywords) && profile.keywords.length
         ? profile.keywords
@@ -47,7 +45,7 @@ function buildProfilePayload(profile = {}, search = {}) {
             : null;
 
     const location =
-        String(profile.location ?? "").trim() || search.location || "Lima";
+        String(profile.location ?? "").trim() || null;
 
     const experience = Number.isInteger(profile.experience) ? profile.experience : 0;
     const salaryMin = Number.isInteger(profile.salary_min) ? profile.salary_min : null;
@@ -68,11 +66,11 @@ function buildProfilePayload(profile = {}, search = {}) {
 // con el JSON exacto esperado por FastAPI (sin errores 422 de validación)
 export async function scrapeJobs(searchParams, profile) {
     const search = buildSearchPayload(searchParams);
-    const userProfile = buildProfilePayload(profile, search);
+    const userProfile = buildProfilePayload(profile ?? {});
     const { data } = await api.post("/scrape", {
         search,
         profile: userProfile,
-    });
+    }, { timeout: 0 });
     return data;
 }
 

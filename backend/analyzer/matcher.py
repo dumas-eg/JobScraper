@@ -1,4 +1,11 @@
+import re
+from unicodedata import normalize
+
 # Evalúa la coincidencia entre una oferta de empleo y el perfil del usuario.
+
+
+def normalize_text(text: str) -> str:
+    return "".join(char for char in normalize("NFD", text.lower()) if not "\u0300" <= char <= "\u036f")
 
 
 # Calcula el puntaje global ponderado y su desglose para una oferta
@@ -34,15 +41,12 @@ def match(job: dict, profile: dict) -> dict:
 def score_title(job: dict, profile: dict) -> float:
     if not job.get("title") or not profile.get("title"):
         return 0.5
-    job_title = job["title"].lower()
-    target = profile["title"].lower()
-    if target in job_title or job_title in target:
-        return 1.0
-    job_words = set(job_title.split())
-    target_words = set(target.split())
-    # Proporción de palabras del perfil que están en la oferta
-    overlap = len(job_words & target_words) / max(len(target_words), 1)
-    return min(overlap, 1.0)
+    common = {"de", "del", "en", "la", "y", "ingenieria", "ciencias"}
+    target = set(re.findall(r"\w+", normalize_text(profile["title"]))) - common
+    job_words = set(re.findall(r"\w+", normalize_text(" ".join([
+        job["title"], job.get("summary") or "", job.get("details") or "",
+    ]))))
+    return len(job_words & target) / len(target) if target else 0.5
 
 
 # Salario de la oferta con el rango esperado del perfil
@@ -73,7 +77,7 @@ def score_salary(job: dict, profile: dict) -> float:
 def score_modality(job: dict, profile: dict) -> float:
     job_mod = (job.get("modality") or "").lower()
     pref_mod = (profile.get("modality") or "").lower()
-    if not job_mod or job_mod == "no especificado":
+    if not pref_mod or not job_mod or job_mod == "no especificado":
         return 0.5
     if job_mod == pref_mod:
         return 1.0
@@ -86,7 +90,7 @@ def score_modality(job: dict, profile: dict) -> float:
 def score_location(job: dict, profile: dict) -> float:
     job_loc = (job.get("location") or "").lower()
     pref_loc = (profile.get("location") or "").lower()
-    if not job_loc:
+    if not job_loc or not pref_loc:
         return 0.5
     if pref_loc in job_loc or job_loc in pref_loc:
         return 1.0
@@ -97,13 +101,14 @@ def score_location(job: dict, profile: dict) -> float:
 
 # Palabras clave (keywords) deseadas están presentes en la oferta
 def score_keywords(job: dict, profile: dict) -> float:
-    keywords = [k.lower() for k in profile.get("keywords", [])]
+    keywords = [normalize_text(k) for k in profile.get("keywords", []) if k.strip()]
     if not keywords:
         return 0.5
     # Busca en el título y descripción/resumen
-    text = " ".join([
+    text = normalize_text(" ".join([
         (job.get("title") or ""),
         (job.get("summary") or ""),
-    ]).lower()
+        (job.get("details") or ""),
+    ]))
     hits = sum(1 for kw in keywords if kw in text)
     return hits / len(keywords)

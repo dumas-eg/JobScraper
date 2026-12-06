@@ -10,9 +10,7 @@ def score_jobs(jobs: list[dict], profile: dict) -> list[dict]:
     for job in jobs:
         # Calcula la coincidencia usando el motor matcher
         result = match(job, profile)
-        job["score"] = result["total"]
-        job["score_breakdown"] = result["breakdown"]
-        scored.append(job)
+        scored.append({**job, "score": result["total"], "score_breakdown": result["breakdown"]})
 
     # Ordena la lista resultante descendentemente por su puntaje
     scored.sort(key=lambda j: j["score"], reverse=True)

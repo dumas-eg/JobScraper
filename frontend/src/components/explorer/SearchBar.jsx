@@ -4,7 +4,7 @@ import { AREAS_ACADEMICAS, getCarrerasByArea } from "../../data/peruAcademicData
 // Barra de búsqueda superior del Explorador: puesto, localidad,
 // desplegables en cascada FACULTAD → CARRERA y botón Buscar.
 // value: { puesto, localidad, facultad, carrera }
-export function SearchBar({ value, onChange, onSubmit }) {
+export function SearchBar({ value, onChange, onSubmit, loading }) {
     const update = (key, val) => onChange({ ...value, [key]: val });
 
     // Carreras según el área seleccionada (todas si no hay área)
@@ -25,6 +25,7 @@ export function SearchBar({ value, onChange, onSubmit }) {
                 <label htmlFor="jm-puesto">Puesto buscado</label>
                 <input
                     id="jm-puesto"
+                    maxLength={200}
                     type="text"
                     value={value.puesto}
                     onChange={(e) => update("puesto", e.target.value)}
@@ -36,6 +37,7 @@ export function SearchBar({ value, onChange, onSubmit }) {
                 <label htmlFor="jm-localidad">Localidad</label>
                 <input
                     id="jm-localidad"
+                    maxLength={160}
                     type="text"
                     value={value.localidad}
                     onChange={(e) => update("localidad", e.target.value)}
@@ -72,7 +74,7 @@ export function SearchBar({ value, onChange, onSubmit }) {
                 </select>
             </div>
 
-            <button type="submit" className="search-button">Buscar</button>
+            <button type="submit" className="search-button" disabled={loading}>Buscar</button>
         </form>
     );
 }

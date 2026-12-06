@@ -188,6 +188,7 @@ export function normalizeBackendJob(raw, index, user) {
         modality: normalizeModality(raw.modality ?? raw.modalidad),
         contract: String(raw.contract || raw.contractType || raw.contract_type || raw.type || "").trim() || "No especificado",
         description,
+        details: String(raw.details || "").trim(),
         salary, // {min,max} | null  → "Por definir"
         tags: extractTags(raw),
         source: resolveSource(raw, url),

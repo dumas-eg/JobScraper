@@ -1,7 +1,7 @@
 import { useUser } from "../../context/UserContext";
 
 const MODALITIES = ["Remoto", "Híbrido", "Presencial"];
-const CONTRACT_TYPES = ["Tiempo completo", "Medio tiempo", "Prácticas", "Freelance"];
+const CONTRACT_TYPES = ["Tiempo completo", "Medio tiempo", "Prácticas", "Freelance", "Por horas"];
 
 // El rango salarial parte de S/ 0 para incluir prácticas no remuneradas (ad honorem)
 const SALARY_MIN_LIMIT = 0;
@@ -98,10 +98,15 @@ export function ExplorerFilters({ filters, onChange, onClear }) {
             {/* Tipo de contrato */}
             <div className="jm-filter-group">
                 <p className="jm-filter-group-title">Tipo de contrato</p>
+                <p className="jm-filter-hint" id="jm-contract-help">
+                    Puedes marcar varios tipos. Verás ofertas con cualquiera de los tipos seleccionados.
+                    Pulsa Buscar para aplicar tu selección a la consulta.
+                </p>
                 {CONTRACT_TYPES.map((contract) => (
                     <label key={contract} className="jm-checkbox-row">
                         <input
                             type="checkbox"
+                            aria-describedby="jm-contract-help"
                             checked={filters.contracts.includes(contract)}
                             onChange={() => toggleContract(contract)}
                         />

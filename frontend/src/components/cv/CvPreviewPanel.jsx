@@ -1,8 +1,12 @@
-import { CvDocument } from "./CvDocument";
+import { useState } from "react";
+import { CvDocument, CV_SECTIONS } from "./CvDocument";
 
 // Panel derecho (60%): borrador de CV controlado por CvAssistant (Gemini + edición manual)
 // Mientras cvReady sea false se muestra un placeholder (el asistente aún recolecta datos).
 export function CvPreviewPanel({ cv, onChangeCv, onRegenerate, regenerating = false, cvReady = false }) {
+    const [editing, setEditing] = useState(false);
+    const fields = [["fullName", "Nombre completo"], ["email", "Correo"], ["linkedin", "LinkedIn"], ...CV_SECTIONS];
+
     // Abre el diálogo de impresión del navegador (Guardar como PDF)
     const handleDownload = () => window.print();
 
@@ -16,13 +20,17 @@ export function CvPreviewPanel({ cv, onChangeCv, onRegenerate, regenerating = fa
                 </div>
                 {cvReady && (
                     <div className="jm-cv-actions">
+                        <button type="button" className="jm-regen-btn" aria-expanded={editing}
+                            onClick={() => setEditing(!editing)}>
+                            {editing ? "Cerrar editor" : "Editar borrador"}
+                        </button>
                         <button
                             type="button"
                             className="jm-regen-btn"
                             onClick={onRegenerate}
                             disabled={regenerating}
                         >
-                            {regenerating ? "Regenerando..." : "+ Regenerar con IA"}
+                            Regenerar con IA
                         </button>
                         <button type="button" className="jm-details-btn jm-pdf-btn" onClick={handleDownload}>
                             Descargar PDF
@@ -34,7 +42,20 @@ export function CvPreviewPanel({ cv, onChangeCv, onRegenerate, regenerating = fa
             {/* Vista previa del documento o placeholder de borrador pendiente */}
             <div className="jm-cv-scroll">
                 {cvReady ? (
-                    <CvDocument cv={cv} onChange={onChangeCv} />
+                    <>
+                        {editing && (
+                            <div className="jm-cv-editor">
+                                {fields.map(([key, label]) => (
+                                    <label key={key}>
+                                        <span>{label}</span>
+                                        <textarea rows={key === "projects" || key === "experience" ? 4 : 1}
+                                            value={cv[key]} onChange={(event) => onChangeCv(key, event.target.value)} />
+                                    </label>
+                                ))}
+                            </div>
+                        )}
+                        <CvDocument cv={cv} />
+                    </>
                 ) : (
                     <div className="jm-cv-placeholder" role="status">
                         <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -45,15 +66,9 @@ export function CvPreviewPanel({ cv, onChangeCv, onRegenerate, regenerating = fa
                         </svg>
                         <h3>Tu borrador de CV aparecerá aquí</h3>
                         <p>
-                            El asistente está recopilando tu información paso a paso. Cuando tenga
-                            los datos necesarios, el borrador se generará automáticamente y podrás
-                            editarlo línea por línea antes de descargarlo.
+                            Confirma tus datos y pega el enlace de la oferta que copiaste del Explorador.
+                            Podrás editar el CV antes de guardarlo como PDF.
                         </p>
-                        <ul className="jm-cv-placeholder-list">
-                            <li><strong>Paso 1:</strong> tu correo de contacto (y LinkedIn opcional)</li>
-                            <li><strong>Paso 2:</strong> habilidades, proyectos o experiencia</li>
-                            <li><strong>Paso 3:</strong> el enlace de la oferta que copiaste del Explorador</li>
-                        </ul>
                     </div>
                 )}
             </div>

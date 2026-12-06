@@ -181,19 +181,8 @@ export function getAllCarreras() {
 }
 
 // Quita acentos para comparar de forma tolerante ("economía" ≈ "economia")
-function stripAccents(str) {
+export function stripAccents(str) {
     return String(str).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-}
-
-// Comprueba si un texto (título + descripción de la oferta) corresponde a una carrera
-export function matchesCarreraText(text, carrera) {
-    const t = stripAccents(text || "");
-    const tokens = stripAccents(carrera || "")
-        .split(/\s+/)
-        .filter((w) => w.length > 3 && !["para", "con", "los", "las", "del"].includes(w));
-    if (!tokens.length) return false;
-    // Coincidencia por prefijo: "ingeniería" → "ingenie"
-    return tokens.some((w) => t.includes(w.slice(0, Math.max(5, Math.min(w.length, 6)))));
 }
 
 // Comprueba si un texto corresponde al área académica seleccionada

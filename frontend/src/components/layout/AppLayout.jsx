@@ -1,11 +1,17 @@
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import { Header } from "./Header";
+import { CvSession, useCvSession } from "../cv/CvSession";
 import { CompareBar } from "../compare/CompareBar";
 
 // Contenedor de las vistas v2: cabecera persistente + vista actual + barra de comparación
 export function AppLayout() {
+    return <CvSession><Layout /></CvSession>;
+}
+
+function Layout() {
     const { pathname } = useLocation();
     const navigate = useNavigate();
+    const { opened } = useCvSession();
 
     return (
         <div className="jm-app">
@@ -19,8 +25,8 @@ export function AppLayout() {
                     type="button"
                     className="jm-fab-chat"
                     onClick={() => navigate("/asistente-cv")}
-                    aria-label="Abrir asistente de CV con IA"
-                    title="Asistente de CV con IA"
+                    aria-label={opened ? "Volver al asistente de CV" : "Abrir asistente de CV con IA"}
+                    title={opened ? "Volver al asistente de CV" : "Asistente de CV con IA"}
                 >
                     <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                         <rect x="4" y="8" width="16" height="12" rx="2" />

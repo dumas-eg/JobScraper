@@ -1,20 +1,18 @@
-import { useState, useRef, useEffect } from "react";
+import { useRef, useEffect } from "react";
 
-// Panel izquierdo (40%): chat conversacional con el asistente de carrera (Gemini)
-// La clave de API NO se muestra ni se configura aquí: se lee desde VITE_GEMINI_API_KEY.
-export function ChatPanel({ messages, onSend, sending = false }) {
-    const [text, setText] = useState("");
-    const bottomRef = useRef(null);
+export function ChatPanel({ messages, text, onChangeText, onSend, onRetry, sending, error, onMinimize, onReset }) {
+    const messagesRef = useRef(null);
 
     useEffect(() => {
-        bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+        const panel = messagesRef.current;
+        if (panel) panel.scrollTop = panel.scrollHeight;
     }, [messages, sending]);
 
     const handleSubmit = (e) => {
         e.preventDefault();
         if (!text.trim() || sending) return;
         onSend(text);
-        setText("");
+        onChangeText("");
     };
 
     return (
@@ -26,15 +24,13 @@ export function ChatPanel({ messages, onSend, sending = false }) {
                     <h2 className="jm-chat-title">Adapta tu CV con IA</h2>
                 </div>
                 <div className="jm-chat-header-actions">
-                    <span className="jm-online-badge">
-                        <span className="jm-online-dot" aria-hidden="true" />
-                        En línea
-                    </span>
+                    <button type="button" className="jm-clear-btn" onClick={onMinimize}>Minimizar</button>
+                    <button type="button" className="jm-clear-btn" onClick={onReset}>Reiniciar</button>
                 </div>
             </header>
 
             {/* Burbujas de conversación */}
-            <div className="jm-chat-messages">
+            <div className="jm-chat-messages" ref={messagesRef} role="log" aria-label="Conversación">
                 {messages.map((msg) => (
                     <div key={msg.id} className={`jm-bubble-row ${msg.sender}`}>
                         <div className={`jm-bubble ${msg.sender}`}>{msg.text}</div>
@@ -42,18 +38,31 @@ export function ChatPanel({ messages, onSend, sending = false }) {
                 ))}
                 {sending && (
                     <div className="jm-bubble-row assistant">
-                        <div className="jm-bubble assistant jm-bubble-typing">Escribiendo…</div>
+                        <div className="jm-bubble assistant jm-bubble-typing" role="status">Preparando la respuesta…</div>
                     </div>
                 )}
-                <div ref={bottomRef} />
             </div>
+
+            {error && (
+                <div className="jm-cv-error" role="alert">
+                    <span>{error}</span>
+                    <button type="button" className="jm-clear-btn" onClick={onRetry}>Reintentar</button>
+                </div>
+            )}
 
             {/* Campo de entrada con botón de envío morado */}
             <form className="jm-chat-inputbar" onSubmit={handleSubmit}>
-                <input
-                    type="text"
+                <textarea
+                    rows={2}
+                    maxLength={6000}
+                    onKeyDown={(event) => {
+                        if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+                            event.preventDefault();
+                            event.currentTarget.form.requestSubmit();
+                        }
+                    }}
                     value={text}
-                    onChange={(e) => setText(e.target.value)}
+                    onChange={(e) => onChangeText(e.target.value)}
                     placeholder="Escribe tu mensaje..."
                     aria-label="Escribe tu mensaje..."
                     disabled={sending}

@@ -4,7 +4,7 @@ import { ExplorerFilters } from "../components/explorer/ExplorerFilters";
 import { JobCardV2 } from "../components/explorer/JobCardV2";
 import { useJobs } from "../hooks/useJobs";
 import { useUser } from "../context/UserContext";
-import { matchesCarreraText, matchesAreaText } from "../data/peruAcademicData";
+import { matchesExplorerSearch, portalSearch } from "../utils/explorerSearch";
 
 const DEFAULT_SEARCH = { puesto: "", localidad: "", facultad: "", carrera: "" };
 
@@ -15,6 +15,25 @@ const DEFAULT_FILTERS = {
     contracts: [],
 };
 
+function searchNotice({ source, reason, http_status, count }) {
+    if (reason === "contracts") {
+        const offers = count === 1 ? "1 oferta" : `${count} ofertas`;
+        const detail = http_status === 429 ? " La consulta a las fichas alcanzó un límite de solicitudes."
+            : http_status === 403 ? " Se rechazó el acceso a algunas fichas." : "";
+        return `No se pudo confirmar el tipo de contrato de ${offers} en ${source}.${detail} El filtro de contrato solo incluye ofertas confirmadas.`;
+    }
+    if (http_status === 429) {
+        return `La consulta a ${source} alcanzó un límite de solicitudes. Mostramos las ofertas que sí se pudieron recuperar.`;
+    }
+    if (http_status === 403) {
+        return `El acceso a ${source} fue rechazado. Mostramos las ofertas que sí se pudieron recuperar.`;
+    }
+    if (reason === "timeout") {
+        return `${source} tardó demasiado en responder. Mostramos las ofertas que sí se pudieron recuperar.`;
+    }
+    return `${source} no pudo completar la búsqueda. Puedes consultar los resultados disponibles.`;
+}
+
 // Vista 1: Explorador de empleos con buscador, filtros laterales y grid de tarjetas.
 // Carga ofertas REALES del backend scraper (sin datos falsos de respaldo).
 export function JobExplorer() {
@@ -22,36 +41,27 @@ export function JobExplorer() {
     const [submitted, setSubmitted] = useState(DEFAULT_SEARCH);
     const [filters, setFilters] = useState(DEFAULT_FILTERS);
     const { user } = useUser();
-    const { jobs, loading, error, search: fetchJobs } = useJobs();
+    const { jobs, loading, error, meta, search: fetchJobs } = useJobs();
 
-    // Envío del formulario: dispara la búsqueda real en el backend
-    const handleSearch = (e) => {
-        e.preventDefault();
-        setSubmitted(search);
-        fetchJobs(search, user);
+    const runSearch = (criteria) => {
+        if (loading) return;
+        setSubmitted(criteria);
+        fetchJobs(portalSearch(criteria, filters.contracts), user);
     };
 
-    // Botón "Actualizar ofertas reales": repite la última búsqueda
-    const handleRefresh = () => {
-        fetchJobs(submitted, user);
+    const handleSearch = (event) => {
+        event.preventDefault();
+        runSearch(search);
     };
 
+    const handleRefresh = () => runSearch(submitted);
     const handleClearFilters = () => setFilters(DEFAULT_FILTERS);
 
-    // Filtrado local sobre las ofertas reales obtenidas del backend
+    // El texto enviado a los portales amplía la recuperación. El resultado se
+    // verifica con los criterios originales y los filtros elegidos.
     const filteredJobs = useMemo(() => {
-        const q = submitted.puesto.trim().toLowerCase();
-        const loc = submitted.localidad.trim().toLowerCase();
-        const fac = submitted.facultad;
-        const carrera = submitted.carrera;
-
         return jobs.filter((job) => {
-            const text = `${job.title} ${job.company} ${(job.tags || []).join(" ")} ${job.description || ""}`;
-
-            if (q && !text.toLowerCase().includes(q)) return false;
-            if (loc && !job.location.toLowerCase().includes(loc)) return false;
-            if (fac && !matchesAreaText(text, fac)) return false;
-            if (carrera && !matchesCarreraText(text, carrera)) return false;
+            if (!matchesExplorerSearch(job, submitted)) return false;
             // Salario "Por definir" (null) siempre pasa el filtro de rango
             if (job.salary && (job.salary.max < filters.salaryMin || job.salary.min > filters.salaryMax)) {
                 return false;
@@ -70,7 +80,7 @@ export function JobExplorer() {
         <div className="jm-page">
             <h1 className="jm-page-title">Empleos que encajan contigo</h1>
 
-            <SearchBar value={search} onChange={setSearch} onSubmit={handleSearch} />
+            <SearchBar value={search} onChange={setSearch} onSubmit={handleSearch} loading={loading} />
 
             {/* Acceso directo a ofertas reales del scraper */}
             <div className="jm-refresh-row">
@@ -80,10 +90,10 @@ export function JobExplorer() {
                     onClick={handleRefresh}
                     disabled={loading}
                 >
-                    {loading ? "Buscando ofertas reales…" : "Actualizar ofertas reales"}
+                    {loading ? "Buscando…" : "Actualizar ofertas"}
                 </button>
                 <span className="jm-refresh-hint">
-                    Ofertas reales de LinkedIn y Computrabajo Perú a través de tu backend.
+                    Encuentra prácticas y empleos y compara las vacantes que te interesen.
                 </span>
             </div>
 
@@ -98,10 +108,10 @@ export function JobExplorer() {
                 </aside>
 
                 {/* Resultados en grid de 2 columnas */}
-                <main className="jm-results">
+                <main className="jm-results" aria-busy={loading}>
                     {loading && (
                         <div className="jm-empty-state" role="status">
-                            <p>Buscando ofertas reales… esto puede tardar unos segundos.</p>
+                            <p>Consultando los portales de empleo y preparando tus resultados…</p>
                         </div>
                     )}
 
@@ -123,19 +133,30 @@ export function JobExplorer() {
                         </div>
                     )}
 
+                    {!loading && !error && meta.issues.length > 0 && (
+                        <div className="jm-warning-banner" role="status">
+                            <ul className="jm-search-issues">
+                                {meta.issues.map((issue) => (
+                                    <li key={`${issue.source}-${issue.reason}`}>{searchNotice(issue)}</li>
+                                ))}
+                            </ul>
+                        </div>
+                    )}
+
                     {!loading && !error && jobs.length === 0 && (
                         <div className="jm-empty-state">
-                            <p>No hay ofertas cargadas todavía.</p>
+                            <p>{meta.searched ? "No hay ofertas disponibles para esta búsqueda." : "Busca un puesto o consulta las últimas vacantes."}</p>
                             <p className="jm-empty-hint">
-                                Presiona <strong>Actualizar ofertas reales</strong> para consultar el
-                                scraper de tu backend y ver vacantes de LinkedIn y Computrabajo Perú.
+                                {meta.searched
+                                    ? "Prueba otros términos o vuelve a consultar en unos minutos."
+                                    : "Selecciona «Actualizar ofertas» para consultar vacantes."}
                             </p>
                         </div>
                     )}
 
                     {hasResults && filteredJobs.length === 0 && (
                         <div className="jm-empty-state">
-                            <p>No se encontraron ofertas reales con estos filtros.</p>
+                            <p>No se encontraron ofertas con estos filtros.</p>
                             <p className="jm-empty-hint">Prueba a ampliar la búsqueda o limpiar los filtros.</p>
                         </div>
                     )}

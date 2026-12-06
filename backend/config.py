@@ -1,10 +1,18 @@
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+BACKEND_DIR = Path(__file__).resolve().parent
+load_dotenv(BACKEND_DIR / ".env")
+load_dotenv(BACKEND_DIR.parent / ".env")
+
 # URL base para la búsqueda de empleo en cada portal
 BASE_URLS = {
     "computrabajo": "https://pe.computrabajo.com/trabajo-de",
     "linkedin": "https://www.linkedin.com/jobs/search",
 }
 
-# Cabeceras HTTP para evitar bloqueos del servidor
+# Cabeceras HTTP utilizadas para las páginas públicas
 HEADERS = {
     "User-Agent": (
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -16,6 +24,6 @@ HEADERS = {
 }
 
 # Tiempos de espera y límites para las peticiones del scraper
-REQUEST_TIMEOUT = 10
+REQUEST_TIMEOUT = (3, 7)
 MAX_PAGES = 3
 DELAY_BETWEEN_REQUESTS = 1.5

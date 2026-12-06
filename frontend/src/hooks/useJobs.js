@@ -1,4 +1,4 @@
-import { useState, useCallback } from "react";
+import { useState, useCallback, useRef } from "react";
 import { scrapeJobs, compareJobs } from "../services/api";
 import { normalizeJobs } from "../utils/jobMapper";
 import { setCachedJobs } from "../services/jobsStore";
@@ -11,10 +11,13 @@ export function useJobs() {
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState(null);
     const [selected, setSelected] = useState([]); // IDs de ofertas seleccionadas para comparar
-    const [meta, setMeta] = useState({ total: 0, sources: [] });
+    const [meta, setMeta] = useState({ total: 0, sources: [], issues: [], searched: false });
+    const pending = useRef(false);
 
     // Llama al backend para el scraping y normaliza las ofertas al esquema de las tarjetas
     const search = useCallback(async (searchParams, profile) => {
+        if (pending.current) return;
+        pending.current = true;
         setLoading(true);
         setError(null);
         try {
@@ -25,7 +28,10 @@ export function useJobs() {
             setMeta({
                 total: typeof result?.total === "number" ? result.total : normalized.length,
                 sources: Array.isArray(result?.sources) ? result.sources : [],
+                issues: Array.isArray(result?.issues) ? result.issues : [],
+                searched: true,
             });
+            return true;
         } catch (err) {
             // Sin respuesta del servidor: backend apagado o fuera de línea
             if (err?.code === "ECONNABORTED" || err?.name === "CanceledError") {
@@ -34,11 +40,13 @@ export function useJobs() {
                 setError("No se pudo conectar con el servidor. Asegúrate de iniciar el backend e intenta de nuevo.");
             } else {
                 setError(
-                    err.response?.data?.detail ||
+                    (typeof err.response?.data?.detail === "string" && err.response.data.detail) ||
                     "El servidor devolvió un error al buscar ofertas. Intenta de nuevo."
                 );
             }
+            return false;
         } finally {
+            pending.current = false;
             setLoading(false);
         }
     }, []);
@@ -58,8 +66,9 @@ export function useJobs() {
     const getComparison = useCallback(async () => {
         if (selected.length < 2) return null;
         const result = await compareJobs(selected);
-        return result.jobs;
-    }, [selected]);
+        const scores = new Map(jobs.map((job) => [job.id, job.score]));
+        return result.jobs.map((job) => ({ ...job, score: scores.get(job.id) ?? job.score }));
+    }, [jobs, selected]);
 
     // Aplica filtros locales sobre la lista de ofertas obtenidas
     const filterJobs = useCallback(

@@ -26,7 +26,7 @@ function loadStoredProfile() {
         // localStorage corrupto o no disponible: usar semilla
     }
     // Semilla inicial (datos de ejemplo) para que la UI tenga contenido antes del registro
-    return { ...MOCK_PROFILE, isLoggedIn: true };
+    return { ...MOCK_PROFILE, isLoggedIn: true, demo: true };
 }
 
 function persist(user) {
@@ -53,6 +53,7 @@ export function UserProvider({ children }) {
     const register = useCallback((profile) => {
         const next = {
             ...profile,
+            accountId: crypto.randomUUID(),
             projects: [],
             skills: [],
             isLoggedIn: true,
@@ -91,11 +92,12 @@ export function UserProvider({ children }) {
         return true;
     }, []);
 
-    const initials = useMemo(() => computeInitials(user), [user]);
+    const activeUser = user?.isLoggedIn ? user : null;
+    const initials = useMemo(() => computeInitials(activeUser), [activeUser]);
 
     const value = useMemo(
-        () => ({ user, register, login, logout, saveProfile, initials }),
-        [user, register, login, logout, saveProfile, initials]
+        () => ({ user: activeUser, register, login, logout, saveProfile, initials }),
+        [activeUser, register, login, logout, saveProfile, initials]
     );
 
     return <UserContext.Provider value={value}>{children}</UserContext.Provider>;

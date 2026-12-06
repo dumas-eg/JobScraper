@@ -1,12 +1,19 @@
 import { useState, useMemo, useRef, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
+import { Navigate, useNavigate } from "react-router-dom";
 import { useUser } from "../context/UserContext";
 import { findUniversidad, searchUniversidades, CICLOS } from "../data/peruAcademicData";
-import { searchSkills, SKILLS_CATALOG } from "../data/skillsCatalog";
+import { ProfileDetails } from "../components/profile/ProfileDetails";
+import { LocationInput } from "../components/profile/LocationInput";
 
 // Mi perfil: edición de datos personales/académicos, proyectos y habilidades.
 // Los cambios se guardan en UserContext (localStorage jm_user_profile).
 export function StudentProfile() {
+    const { user } = useUser();
+    if (!user?.isLoggedIn) return <Navigate to="/login" replace />;
+    return <ProfileForm key={user.email} />;
+}
+
+function ProfileForm() {
     const navigate = useNavigate();
     const { user, saveProfile, logout, initials } = useUser();
 
@@ -20,15 +27,7 @@ export function StudentProfile() {
         career: user?.career || "",
         cycle: user?.cycle || "",
     }));
-    const [projects, setProjects] = useState(user?.projects || []);
-    const [skills, setSkills] = useState(user?.skills || []);
-    const [newProject, setNewProject] = useState("");
     const [saved, setSaved] = useState(false);
-
-    // Autocompletado de habilidades (solo del catálogo)
-    const [skillQuery, setSkillQuery] = useState("");
-    const [skillOpen, setSkillOpen] = useState(false);
-    const skillRef = useRef(null);
 
     // Búsqueda de universidad en el formulario de edición
     const [uniQuery, setUniQuery] = useState(user?.university || "");
@@ -44,13 +43,10 @@ export function StudentProfile() {
 
     const uniResults = useMemo(() => searchUniversidades(uniQuery), [uniQuery]);
 
-    const skillResults = useMemo(() => searchSkills(skillQuery), [skillQuery]);
-
     // Cierra los desplegables al hacer clic fuera
     useEffect(() => {
         const onClick = (e) => {
             if (uniRef.current && !uniRef.current.contains(e.target)) setUniOpen(false);
-            if (skillRef.current && !skillRef.current.contains(e.target)) setSkillOpen(false);
         };
         document.addEventListener("mousedown", onClick);
         return () => document.removeEventListener("mousedown", onClick);
@@ -91,62 +87,6 @@ export function StudentProfile() {
         });
         setSaved(true);
         window.setTimeout(() => setSaved(false), 3000);
-    };
-
-    const addProject = (e) => {
-        e.preventDefault();
-        const value = newProject.trim();
-        if (!value) return;
-        const next = [...projects, value];
-        setProjects(next);
-        setSaved(false);
-        saveProfile({ projects: next });
-        setNewProject("");
-    };
-
-    const removeProject = (index) => {
-        const next = projects.filter((_, i) => i !== index);
-        setProjects(next);
-        saveProfile({ projects: next });
-    };
-
-    // Agrega una habilidad SOLO si existe en el catálogo
-    const addSkill = (skill) => {
-        const value = String(skill || "").trim();
-        if (!value || skills.includes(value)) {
-            setSkillQuery("");
-            return;
-        }
-        const valid = SKILLS_CATALOG.includes(value);
-        if (!valid) {
-            setSkillQuery("");
-            setSkillOpen(false);
-            return;
-        }
-        const next = [...skills, value];
-        setSkills(next);
-        saveProfile({ skills: next });
-        setSkillQuery("");
-        setSkillOpen(false);
-    };
-
-    const handleSkillSubmit = (e) => {
-        e.preventDefault();
-        // Solo agrega si hay coincidencia exacta en el catálogo
-        const match = SKILLS_CATALOG.find(
-            (s) => s.toLowerCase() === skillQuery.trim().toLowerCase()
-        );
-        if (match) addSkill(match);
-        else {
-            setSkillQuery("");
-            setSkillOpen(false);
-        }
-    };
-
-    const removeSkill = (skill) => {
-        const next = skills.filter((s) => s !== skill);
-        setSkills(next);
-        saveProfile({ skills: next });
     };
 
     const handleLogout = () => {
@@ -200,13 +140,7 @@ export function StudentProfile() {
                             </label>
                             <label className="jm-profile-editfield jm-profile-editfield-full">
                                 <span>Ubicación</span>
-                                <input
-                                    type="text"
-                                    value={form.location}
-                                    onChange={(e) => update("location", e.target.value)}
-                                    placeholder="Ej: Lima, San Isidro"
-                                    required
-                                />
+                                <LocationInput value={form.location} onChange={(value) => update("location", value)} />
                             </label>
                         </div>
                     </section>
@@ -301,103 +235,8 @@ export function StudentProfile() {
                         </div>
                     </section>
 
-                    {/* Proyectos universitarios editables */}
-                    <section className="jm-profile-card jm-profile-wide">
-                        <h2 className="jm-filters-title">Proyectos universitarios</h2>
-                        <ul className="jm-project-list">
-                            {projects.map((project, index) => (
-                                <li key={`${project}-${index}`} className="jm-project-item">
-                                    <span>{project}</span>
-                                    <button
-                                        type="button"
-                                        className="jm-item-remove"
-                                        onClick={() => removeProject(index)}
-                                        aria-label={`Eliminar proyecto ${project}`}
-                                        title="Eliminar"
-                                    >
-                                        ✕
-                                    </button>
-                                </li>
-                            ))}
-                            {projects.length === 0 && (
-                                <li className="jm-project-empty">Aún no has agregado proyectos.</li>
-                            )}
-                        </ul>
-                        <div className="jm-profile-addform">
-                            <input
-                                type="text"
-                                value={newProject}
-                                onChange={(e) => setNewProject(e.target.value)}
-                                placeholder="Ej: Sistema de Gestión Académica (Java, Spring Boot)"
-                                aria-label="Nuevo proyecto universitario"
-                            />
-                            <button type="button" className="jm-clear-btn" onClick={addProject}>
-                                Agregar proyecto
-                            </button>
-                        </div>
-                    </section>
-
-                    {/* Habilidades con autocompletado del catálogo */}
-                    <section className="jm-profile-card jm-profile-wide">
-                        <h2 className="jm-filters-title">Habilidades</h2>
-                        <div className="jm-skill-tags">
-                            {skills.map((skill) => (
-                                <span key={skill} className="jm-tag jm-skill-tag">
-                                    {skill}
-                                    <button
-                                        type="button"
-                                        className="jm-skill-remove"
-                                        onClick={() => removeSkill(skill)}
-                                        aria-label={`Eliminar habilidad ${skill}`}
-                                        title="Eliminar"
-                                    >
-                                        ✕
-                                    </button>
-                                </span>
-                            ))}
-                            {skills.length === 0 && (
-                                <span className="jm-project-empty">Aún no has agregado habilidades.</span>
-                            )}
-                        </div>
-                        <div className="jm-profile-addform jm-autocomplete" ref={skillRef}>
-                            <input
-                                type="text"
-                                value={skillQuery}
-                                onChange={(e) => {
-                                    setSkillQuery(e.target.value);
-                                    setSkillOpen(true);
-                                }}
-                                onFocus={() => setSkillOpen(true)}
-                                placeholder="Escribe para buscar habilidades (ej. Java, SQL, Figma)"
-                                aria-label="Buscar habilidad en el catálogo"
-                                autoComplete="off"
-                            />
-                            <button type="button" className="jm-clear-btn" onClick={handleSkillSubmit}>
-                                Agregar habilidad
-                            </button>
-                            {skillOpen && skillResults.length > 0 && (
-                                <ul className="jm-autocomplete-list" role="listbox">
-                                    {skillResults.slice(0, 8).map((skill) => (
-                                        <li key={skill} role="option">
-                                            <button
-                                                type="button"
-                                                className="jm-autocomplete-item"
-                                                onMouseDown={(e) => {
-                                                    e.preventDefault();
-                                                    addSkill(skill);
-                                                }}
-                                            >
-                                                {skill}
-                                            </button>
-                                        </li>
-                                    ))}
-                                </ul>
-                            )}
-                        </div>
-                        <p className="jm-skill-hint">
-                            Solo puedes agregar habilidades del catálogo oficial.
-                        </p>
-                    </section>
+                    <ProfileDetails projects={user.projects} skills={user.skills}
+                        onChange={saveProfile} allowUndo />
                 </div>
 
                 {/* Guardar cambios con confirmación (botón compacto alineado a la derecha) */}

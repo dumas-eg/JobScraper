@@ -3,18 +3,17 @@ import { useNavigate } from "react-router-dom";
 import { useUser } from "../../context/UserContext";
 import { findUniversidad, searchUniversidades, CICLOS } from "../../data/peruAcademicData";
 
-// Formulario de acceso/registro en español.
-// - Iniciar Sesión: correo personal (Gmail, etc.) + contraseña.
-// - Registrarse: asistente de 2 pasos (credenciales → datos académicos) que guarda
-//   el perfil en UserContext (localStorage jm_user_profile) y redirige a /empleos.
+import { LocationInput } from "../profile/LocationInput";
+import { ProfileDetails } from "../profile/ProfileDetails";
+
 export function AuthForm({ mode }) {
     const navigate = useNavigate();
-    const { login, register } = useUser();
+    const { login, register, saveProfile } = useUser();
     const isLogin = mode === "login";
 
-    // Paso actual del asistente de registro (1 o 2)
     const [step, setStep] = useState(1);
     const [error, setError] = useState("");
+    const [details, setDetails] = useState({ projects: [], skills: [] });
 
     // Paso 1: credenciales
     const [email, setEmail] = useState("");
@@ -95,7 +94,7 @@ export function AuthForm({ mode }) {
         setStep(2);
     };
 
-    // Paso 2 → crea el perfil persistido y redirige al Explorador
+    // El perfil se crea antes de ofrecer el paso opcional.
     const handleRegister = (e) => {
         e.preventDefault();
         if (!firstName.trim() || !lastName.trim()) {
@@ -134,6 +133,12 @@ export function AuthForm({ mode }) {
             career,
             cycle,
         });
+        setStep(3);
+    };
+
+    const finishRegistration = (event) => {
+        event.preventDefault();
+        saveProfile(details);
         navigate("/empleos");
     };
 
@@ -199,17 +204,17 @@ export function AuthForm({ mode }) {
         );
     }
 
-    // ---- Asistente de registro de 2 pasos ----
     return (
         <form
             className="jm-auth-form"
-            onSubmit={step === 1 ? handleNext : handleRegister}
+            onSubmit={[handleNext, handleRegister, finishRegistration][step - 1]}
             noValidate
         >
             {/* Indicador de progreso */}
-            <div className="jm-wizard-steps" aria-label={`Paso ${step} de 2`}>
+            <div className="jm-wizard-steps" aria-label={`Paso ${step} de 3`}>
                 <span className={`jm-wizard-step ${step >= 1 ? "active" : ""}`}>1. Cuenta</span>
-                <span className={`jm-wizard-step ${step >= 2 ? "active" : ""}`}>2. Perfil académico</span>
+                <span className={`jm-wizard-step ${step >= 2 ? "active" : ""}`}>2. Formación</span>
+                <span className={`jm-wizard-step ${step === 3 ? "active" : ""}`}>3. Proyectos y habilidades</span>
             </div>
 
             {step === 1 && (
@@ -286,19 +291,13 @@ export function AuthForm({ mode }) {
 
                     <div className="jm-auth-field">
                         <label htmlFor="auth-ubicacion">Ubicación</label>
-                        <input
-                            id="auth-ubicacion"
-                            type="text"
-                            value={location}
-                            onChange={(e) => setLocation(e.target.value)}
-                            placeholder="Ej: Lima, San Isidro"
-                            autoComplete="address-level2"
-                            required
-                        />
+                        <LocationInput id="auth-ubicacion" value={location} onChange={setLocation} />
                     </div>
 
                     {/* Universidad: lista buscable */}
-                    <div className="jm-auth-field jm-autocomplete" ref={uniRef}>
+                    <div className="jm-auth-field jm-autocomplete" ref={uniRef} onBlur={(event) => {
+                        if (!event.currentTarget.contains(event.relatedTarget)) setUniOpen(false);
+                    }}>
                         <label htmlFor="auth-universidad">Universidad</label>
                         <input
                             id="auth-universidad"
@@ -309,6 +308,9 @@ export function AuthForm({ mode }) {
                             value={uniQuery}
                             onChange={(e) => handleUniversityChange(e.target.value)}
                             onFocus={() => setUniOpen(true)}
+                            onKeyDown={(event) => {
+                                if (event.key === "Escape") setUniOpen(false);
+                            }}
                             placeholder="Busca tu universidad (ej. UNMSM, PUCP, UTP)"
                             autoComplete="off"
                             required
@@ -320,10 +322,7 @@ export function AuthForm({ mode }) {
                                         <button
                                             type="button"
                                             className="jm-autocomplete-item"
-                                            onMouseDown={(e) => {
-                                                e.preventDefault();
-                                                selectUniversity(u.name);
-                                            }}
+                                            onClick={() => selectUniversity(u.name)}
                                         >
                                             {u.name}
                                         </button>
@@ -391,6 +390,14 @@ export function AuthForm({ mode }) {
                 </>
             )}
 
+            {step === 3 && (
+                <div className="jm-auth-details">
+                    <p>Agrega proyectos y habilidades a tu perfil. También puedes hacerlo más adelante.</p>
+                    <ProfileDetails {...details}
+                        onChange={(patch) => setDetails((previous) => ({ ...previous, ...patch }))} />
+                </div>
+            )}
+
             {error && (
                 <p className="jm-form-error" role="alert">
                     {error}
@@ -401,7 +408,7 @@ export function AuthForm({ mode }) {
                 <button type="submit" className="jm-details-btn jm-auth-submit">
                     Siguiente
                 </button>
-            ) : (
+            ) : step === 2 ? (
                 <div className="jm-wizard-actions">
                     <button
                         type="button"
@@ -416,6 +423,13 @@ export function AuthForm({ mode }) {
                     <button type="submit" className="jm-details-btn jm-auth-submit">
                         Registrarse
                     </button>
+                </div>
+            ) : (
+                <div className="jm-wizard-actions">
+                    <button type="button" className="jm-clear-btn" onClick={() => navigate("/empleos")}>
+                        Omitir por ahora
+                    </button>
+                    <button type="submit" className="jm-details-btn jm-auth-submit">Guardar y continuar</button>
                 </div>
             )}
         </form>

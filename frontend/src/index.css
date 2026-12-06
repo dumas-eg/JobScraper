@@ -1392,26 +1392,21 @@ body {
   color: var(--text-primary);
 }
 
-.jm-online-badge {
+.jm-chat-header-actions {
   display: flex;
-  align-items: center;
-  gap: 7px;
-  padding: 5px 12px;
-  border-radius: 99px;
-  background-color: rgba(34, 197, 94, 0.12);
-  border: 1px solid rgba(34, 197, 94, 0.35);
-  color: #22c55e;
-  font-size: 12px;
-  font-weight: 700;
-  white-space: nowrap;
+  gap: 6px;
+  flex-wrap: wrap;
 }
 
-.jm-online-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background-color: #22c55e;
-  box-shadow: 0 0 6px rgba(34, 197, 94, 0.8);
+.jm-cv-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 14px;
+  border-top: 1px solid var(--border-color);
+  font-size: 13px;
 }
 
 .jm-chat-messages {
@@ -1434,6 +1429,8 @@ body {
 
 .jm-bubble {
   max-width: 85%;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   padding: 12px 14px;
   border-radius: 14px;
   font-size: 14px;
@@ -1461,7 +1458,7 @@ body {
   background-color: var(--bg-card);
 }
 
-.jm-chat-inputbar input {
+.jm-chat-inputbar textarea {
   flex: 1;
   min-width: 0;
   padding: 11px 14px;
@@ -1475,11 +1472,11 @@ body {
   transition: border-color var(--transition-fast);
 }
 
-.jm-chat-inputbar input::placeholder {
+.jm-chat-inputbar textarea::placeholder {
   color: var(--text-muted);
 }
 
-.jm-chat-inputbar input:focus {
+.jm-chat-inputbar textarea:focus {
   border-color: var(--primary);
   box-shadow: 0 0 0 3px var(--primary-light);
 }
@@ -1530,6 +1527,7 @@ body {
 .jm-cv-actions {
   display: flex;
   gap: 10px;
+  flex-wrap: wrap;
 }
 
 .jm-regen-btn {
@@ -1570,98 +1568,78 @@ body {
   background-color: var(--bg-app);
 }
 
-/* Documento CV (papel claro editable) */
+/* Plantilla de CV y editor */
 .jm-cv-document {
   max-width: 760px;
   margin: 0 auto;
-  padding: 32px 36px;
-  background-color: #ffffff;
-  color: #1f2937;
-  border-radius: 12px;
+  padding: clamp(14px, 4vw, 36px);
+  background: #fff;
+  color: #000;
+  border-radius: 8px;
   box-shadow: var(--shadow-md);
-  font-size: 14px;
-  line-height: 1.6;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 11pt;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
 }
 
-.jm-cv-doc-title-row {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  margin-bottom: 6px;
+.jm-cv-document-header {
+  text-align: center;
+  break-inside: avoid;
 }
 
 .jm-cv-doc-title {
   margin: 0;
-  font-size: 19px;
-  font-weight: 800;
-  letter-spacing: 0.5px;
-  text-align: center;
-  color: #111827;
+  font: bold 19pt/1.2 Georgia, "Times New Roman", serif;
+  color: inherit;
 }
 
-.jm-cv-edit-row {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.jm-cv-value {
-  margin: 0;
-  color: #374151;
-  font-size: 14px;
-}
-
-.jm-cv-label {
-  color: #111827;
-  font-weight: 700;
+.jm-cv-contact {
+  margin: 4px 0 0;
 }
 
 .jm-cv-section {
-  margin-top: 20px;
+  margin-top: 11px;
 }
 
 .jm-cv-section-title {
-  margin: 0 0 10px;
-  padding-bottom: 6px;
-  border-bottom: 1px solid #e5e7eb;
-  font-size: 12px;
-  font-weight: 800;
-  letter-spacing: 1.2px;
-  text-transform: uppercase;
-  color: #6c5ce7;
+  margin: 0 0 4px;
+  padding-bottom: 2px;
+  border-bottom: 1px solid currentColor;
+  font-size: 11pt;
+  font-weight: 700;
+  color: inherit;
+  break-after: avoid;
 }
 
-.jm-cv-edit-btn {
-  border: none;
-  background: none;
-  padding: 3px;
-  display: flex;
-  align-items: center;
-  color: #9ca3af;
-  cursor: pointer;
-  border-radius: 6px;
-  flex-shrink: 0;
-  transition: color var(--transition-fast), background-color var(--transition-fast);
+.jm-cv-value {
+  margin: 0 0 3px;
+  orphans: 2;
+  widows: 2;
 }
 
-.jm-cv-edit-btn:hover {
-  color: #6c5ce7;
-  background-color: rgba(108, 92, 231, 0.1);
+.jm-cv-editor {
+  display: grid;
+  gap: 10px;
+  margin: 0 auto 16px;
+  max-width: 760px;
 }
 
-.jm-cv-edit-input {
+.jm-cv-editor label {
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+}
+
+.jm-cv-editor textarea {
   width: 100%;
-  padding: 8px 10px;
-  border: 1px solid #6c5ce7;
+  padding: 6px 8px;
+  border: 1px solid var(--border-color);
   border-radius: 6px;
-  font-size: 14px;
-  font-family: var(--font-sans);
-  color: #111827;
-  background: #ffffff;
-  outline: none;
-  box-shadow: 0 0 0 3px rgba(108, 92, 231, 0.15);
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font: inherit;
+  resize: vertical;
 }
 
 /* =========================================================
@@ -1951,13 +1929,20 @@ body {
    JobMatch v2 - Estilos de impresión (Descargar PDF)
    ========================================================= */
 
+@page jobmatch-cv {
+  size: A4;
+  margin: 15mm 17mm;
+}
+
 @media print {
   .jm-header,
   .jm-compare-bar,
   .jm-chat-panel,
   .jm-cv-toolbar,
+  .jm-cv-editor,
   .jm-compare-actions,
   .jm-compare-hint,
+  .jm-fab-chat,
   .jm-auth-back {
     display: none !important;
   }
@@ -1972,28 +1957,30 @@ body {
     max-width: none !important;
   }
 
-  .jm-cv-panel {
-    flex: none !important;
-    width: 100% !important;
-    height: auto !important;
-    min-height: 0 !important;
-    border: none !important;
-    border-radius: 0 !important;
-    overflow: visible !important;
+  body:has(.jm-compare-table),
+  body:has(.jm-cv-document) {
+    page: jobmatch-cv;
   }
 
+  .jm-app:has(.jm-cv-document),
+  .jm-cv-page,
+  .jm-cv-panel,
   .jm-cv-scroll {
-    padding: 0 !important;
-    background-color: #ffffff !important;
-    overflow: visible !important;
+    display: block !important;
+    width: auto !important;
+    height: auto !important;
+    min-height: 0 !important;
     max-height: none !important;
+    overflow: visible !important;
+    border: 0 !important;
+    padding: 0 !important;
   }
 
   .jm-cv-document {
-    box-shadow: none !important;
-    border-radius: 0 !important;
-    max-width: none !important;
-    padding: 0 !important;
+    box-shadow: none;
+    border-radius: 0;
+    max-width: none;
+    padding: 0;
   }
 
   .jm-page-title {
@@ -2013,8 +2000,16 @@ body {
     border: none !important;
   }
 
+  .jm-compare-table {
+    table-layout: fixed;
+    overflow-wrap: anywhere;
+  }
+
+  .jm-compare-table th:first-child,
   .jm-compare-table th,
   .jm-compare-table td {
+    min-width: 0;
+    padding: 6px;
     color: #111827 !important;
     background-color: #ffffff !important;
     border: 1px solid #d1d5db !important;
@@ -2181,7 +2176,7 @@ body {
   opacity: 0.85;
 }
 
-.jm-chat-inputbar input:disabled {
+.jm-chat-inputbar textarea:disabled {
   opacity: 0.6;
   cursor: not-allowed;
 }
@@ -2754,7 +2749,8 @@ body {
   margin-top: 16px;
 }
 
-.jm-error-banner {
+.jm-error-banner,
+.jm-warning-banner {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -2768,6 +2764,19 @@ body {
   color: #ef4444;
   font-size: 14px;
   font-weight: 600;
+}
+
+.jm-warning-banner {
+  border-color: rgba(250, 204, 21, 0.5);
+  background-color: rgba(250, 204, 21, 0.08);
+  color: #facc15;
+}
+
+.jm-filter-hint {
+  margin: 0 0 10px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.45;
 }
 
 .jm-empty-hint {
@@ -2829,32 +2838,93 @@ body {
   line-height: 1.6;
 }
 
-.jm-cv-placeholder-list {
-  margin: 6px 0 0;
-  padding: 0;
-  list-style: none;
-  display: flex;
-  flex-direction: column;
+.jm-auth-card,
+.jm-auth-field,
+.jm-profile-editfield,
+.jm-profile-card,
+.jm-profile-addform input {
+  min-width: 0;
+}
+
+.jm-auth-field input,
+.jm-auth-field select,
+.jm-profile-editfield select {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  text-overflow: ellipsis;
+}
+
+.jm-auth-row,
+.jm-profile-editgrid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.jm-autocomplete-item,
+.jm-project-item,
+.jm-profile-notice,
+.jm-profile-identity {
+  overflow-wrap: anywhere;
+}
+
+.jm-auth-details {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.jm-auth-details .jm-profile-card {
+  padding: 12px;
+}
+
+.jm-profile-notices {
+  position: fixed;
+  z-index: 50;
+  bottom: 20px;
+  left: 16px;
+  width: min(340px, calc(100% - 32px));
+  display: grid;
   gap: 8px;
-  text-align: left;
 }
 
-.jm-cv-placeholder-list li {
-  padding: 9px 14px;
-  border-radius: 9px;
-  background-color: var(--bg-app);
+.jm-profile-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  background: var(--bg-card);
   border: 1px solid var(--border-color);
-  font-size: 13px;
-  color: var(--text-muted);
+  border-radius: 10px;
+  box-shadow: var(--shadow-lg);
 }
 
-.jm-cv-placeholder-list strong {
-  color: var(--primary);
+@media (max-width: 640px) {
+  .jm-auth-row,
+  .jm-profile-editgrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
-/* Texto "Por completar" en campos vacíos del CV */
-.jm-cv-empty {
-  color: var(--text-muted);
-  font-style: italic;
-  opacity: 0.75;
+@media (max-width: 380px) {
+  .jm-auth-page {
+    padding: 24px 12px;
+  }
+  .jm-auth-card {
+    padding: 16px;
+  }
+  .jm-wizard-actions {
+    flex-wrap: wrap;
+  }
+}
+
+@media (max-width: 480px) {
+  .jm-chat-header {
+    flex-wrap: wrap;
+  }
+}
+
+.jm-search-issues {
+  margin: 0;
+  padding-inline-start: 18px;
 }

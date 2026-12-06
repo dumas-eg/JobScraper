@@ -1,2 +1,72 @@
-# Scraping_Lenguajes
-Esta página ayuda a la búsqueda de trabajo en diversos portales de empleo, permite la filtración según preferencias y los ordena por score, también te da la opción de compararlos mediante una tabla. Todos los resultados se pueden descargar en .sql o excel.
+# JobMatch
+
+JobMatch reúne ofertas de LinkedIn y Computrabajo Perú para estudiantes y recién egresados. Permite buscar, filtrar, comparar y adaptar un CV a la vacante cuyo enlace copia y pega el estudiante. El frontend usa React y Vite. FastAPI coordina la búsqueda y la integración con Gemini.
+
+## Instalación en Windows 11
+
+Instala Git, Python 3.11.9 y Node.js 20.20.2 (incluye npm). Vite 8 requiere Node.js 20.19 o posterior dentro de la serie 20. Ejecuta estos comandos en PowerShell desde la raíz de tu copia de trabajo.
+
+```powershell
+py -3.11 -m venv backend\.venv
+.\backend\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt
+npm.cmd --prefix frontend ci
+.\start.bat
+```
+
+Abre **http://127.0.0.1:5173/**. El backend responde en **http://127.0.0.1:8000/health**. El lanzador abre dos terminales. Ciérralas con `Ctrl+C` para detener los servicios. No es necesario activar el entorno virtual, instalar Docker ni usar VS Code.
+
+También puedes arrancar ambos servicios manualmente desde dos terminales en la raíz del repositorio.
+
+```powershell
+# Terminal 1
+.\backend\.venv\Scripts\python.exe -m uvicorn backend.api.main:app --host 127.0.0.1 --port 8000
+
+# Terminal 2
+npm.cmd --prefix frontend run dev -- --host 127.0.0.1 --port 5173 --strictPort
+```
+
+El frontend utiliza `/api` en el mismo origen. Vite reenvía estas solicitudes a FastAPI en el puerto 8000. La búsqueda, la comparación, el registro local y las descargas SQL/Excel funcionan sin configurar Gemini ni PostgreSQL. El perfil se guarda en el navegador. El inicio de sesión es local al navegador y está diseñado para la demostración académica.
+
+## Asistente de CV y Gemini
+
+1. Copia el ejemplo a un archivo local de configuración.
+
+   ```powershell
+   Copy-Item backend\.env.example backend\.env
+   ```
+
+2. Si antes usabas `VITE_GEMINI_API_KEY`, elimina la variable del entorno de Vite (por ejemplo, `frontend/.env` o `frontend/.env.local`) y coloca su valor exclusivamente en `GEMINI_API_KEY` de `backend/.env`. Si ya compilaste o distribuiste un frontend con esa clave, revócala y genera una nueva en Google AI Studio.
+3. Deja `GEMINI_CHAT_MODEL` y `GEMINI_CV_MODEL` vacíos para usar la selección del catálogo disponible para tu clave. Si defines alguno, usa un modelo de texto que figure en ese catálogo y admita `generateContent`.
+4. Reinicia FastAPI y Vite después de migrar la configuración. El perfil pertinente y los mensajes recientes se envían a Gemini al usar el asistente. La clave se usa en el servidor y los archivos locales de entorno se excluyen de Git.
+
+Copia el enlace desde Empleos, pégalo en el chat y comparte la descripción o requisitos cuando el asistente los pida. Al minimizar puedes volver con el botón flotante. La conversación, la etapa y el borrador permanecen en memoria durante la navegación de la misma pestaña. Cerrar sesión, salir a la pantalla de acceso, recargar la página o reiniciar el chat borra esa conversación. Desde el editor puedes revisar el borrador. Al pulsar **Descargar PDF**, elige **Guardar como PDF** en el navegador y desactiva encabezados y pies de página si aparecen.
+
+## PostgreSQL opcional
+
+Solo se necesita para **Guardar en PostgreSQL** en `/dashboard` y para consultar `GET /api/jobs/saved`. Las descargas SQL y Excel de `/dashboard` se generan localmente con las ofertas filtradas.
+
+1. Crea una base de datos y un usuario con permisos para crear y escribir la tabla de ofertas.
+2. Instala el controlador opcional.
+
+   ```powershell
+   .\backend\.venv\Scripts\python.exe -m pip install -r backend\requirements-postgres.txt
+   ```
+
+3. Configura `DATABASE_URL` en `backend/.env` según el formato del ejemplo y reinicia FastAPI. Si la contraseña contiene caracteres reservados de una URL, codifícalos en la cadena de conexión.
+
+## Pruebas y comportamiento de búsqueda
+
+```powershell
+.\backend\.venv\Scripts\python.exe -m unittest discover -s backend/tests -v
+npm.cmd --prefix frontend run build
+npm.cmd --prefix frontend run lint
+```
+
+Las pruebas automatizadas de FastAPI usan respuestas controladas y no requieren una clave ni una base de datos externa. Para validar Gemini con tu configuración, confirma los datos del perfil, pega el enlace de una vacante, aporta sus requisitos, edita el CV y guárdalo como PDF.
+
+La búsqueda consulta los dos portales en paralelo. Reutiliza la conexión de cada portal y verifica el tipo de contrato de Computrabajo en la ficha de cada oferta. Los tipos ya confirmados se reutilizan durante diez minutos. El filtro de contrato incluye las ofertas con un tipo confirmado y la búsqueda puede tardar más cuando hay muchas fichas por consultar. Las fuentes que completan la búsqueda se reutilizan durante cinco minutos. Si una fuente limita las consultas o falla, se muestran las ofertas disponibles y se indica qué información falta. Vuelve a consultar después de la pausa indicada por el portal o espera al menos un minuto si no da un plazo. La latencia depende de los portales y de cuántas ofertas requieran una consulta de detalle.
+
+
+En el Explorador, **Buscar** orienta las consultas generales con un término de la facultad o carrera. Por ejemplo, «Prácticas» con Ingeniería de Sistemas se consulta como «practicas sistemas». Cuando solo se selecciona **Prácticas**, un puesto específico como «Desarrollo de software» se consulta como «practicas desarrollo de software». Los términos orientan los resultados porque los listados consultados no ofrecen filtros académicos fiables. El filtro de Computrabajo «Beca/Prácticas» corresponde a la jornada. Una ficha puede publicar un convenio de prácticas con jornada completa o parcial, por lo que el Explorador verifica el convenio directamente. Para un puesto específico se conserva el término elegido y la afinidad académica se comprueba con el título y los requisitos disponibles.
+
+Puedes marcar varios contratos y ver ofertas con cualquiera de los tipos. En ese caso la consulta inicial mantiene el alcance general del puesto. El cambio del filtro se aplica de inmediato sobre las ofertas cargadas. Pulsa **Buscar** para recuperar ofertas con la selección actual. La caché guarda los resultados por consulta efectiva, localidad y páginas. El perfil se utiliza al calcular el puntaje de cada respuesta.

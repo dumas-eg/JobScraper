@@ -1,7 +1,6 @@
 import { useMemo } from "react";
 import { Link } from "react-router-dom";
 import { useCompare } from "../context/CompareContext";
-import { MOCK_JOBS } from "../data/mockJobs";
 import { findCachedJob } from "../services/jobsStore";
 import { CompareTableV2 } from "../components/compare/CompareTableV2";
 
@@ -9,12 +8,10 @@ import { CompareTableV2 } from "../components/compare/CompareTableV2";
 export function CompareJobs() {
     const { selectedIds, clear } = useCompare();
 
-    // Primero se busca en las ofertas reales cargadas en el Explorador (jobsStore)
-    // y luego en los datos de ejemplo, para no romper el flujo histórico.
     const jobs = useMemo(
         () =>
             selectedIds
-                .map((id) => findCachedJob(id) || MOCK_JOBS.find((job) => job.id === id))
+                .map(findCachedJob)
                 .filter(Boolean),
         [selectedIds]
     );

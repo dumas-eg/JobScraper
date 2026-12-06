@@ -1,4 +1,4 @@
-import { scrapeJobs, compareJobs, api } from "../services/api";
+import { api } from "../services/api";
 import { useState } from "react";
 import { useJobs } from "../hooks/useJobs";
 import { JobCard } from "../components/JobCard";
@@ -22,6 +22,7 @@ export function Dashboard() {
 
     // Estados locales para búsqueda, filtros, comparación y exportación
     const [query, setQuery] = useState("");
+    const [submittedSearch, setSubmittedSearch] = useState(null);
     const [profile, setProfile] = useState(DEFAULT_PROFILE);
     const [filters, setFilters] = useState({ minScore: 0 });
     const [comparing, setComparing] = useState(false);
@@ -31,10 +32,11 @@ export function Dashboard() {
     const [exporting, setExporting] = useState(false);
 
     // Dispara el scraping y scoring llamando a la función de búsqueda del hook
-    const handleSearch = (e) => {
+    const handleSearch = async (e) => {
         e.preventDefault();
-        if (!query.trim()) return;
-        search({ query, location: profile.location, max_pages: 2 }, profile);
+        if (!query.trim() || loading) return;
+        const criteria = { query, location: profile.location, max_pages: 2 };
+        if (await search(criteria, profile)) setSubmittedSearch(criteria);
     };
 
     // Obtiene las ofertas seleccionadas para comparación y abre el modal
@@ -51,7 +53,7 @@ export function Dashboard() {
         setExporting(true);
         try {
             const { data } = await api.post("/export", {
-                search: { query, location: profile.location, max_pages: 2 },
+                search: submittedSearch,
                 profile,
                 job_ids: filteredJobs.map((j) => j.id),
             });
@@ -138,6 +140,9 @@ export function Dashboard() {
     // Genera un archivo Excel con diseño CSS y lo descarga
     const handleExportExcel = () => {
         const sortedJobs = [...filteredJobs].sort((a, b) => b.score - a.score);
+        const escapeHtml = (value) => String(value)
+            .replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
+            .replaceAll('"', "&quot;");
 
         // Diseña las filas HTML asignando colores al score según el rango obtenido
         const buildRow = (job) => {
@@ -154,15 +159,15 @@ export function Dashboard() {
 
             return `
                 <tr>
-                    <td style="border: 1px solid #cbd5e1; padding: 8px; text-align: left; vertical-align: middle;">${job.id}</td>
-                    <td style="border: 1px solid #cbd5e1; padding: 8px; text-align: left; vertical-align: middle;">${job.source}</td>
-                    <td style="border: 1px solid #cbd5e1; padding: 8px; text-align: left; vertical-align: middle; font-weight: 500;">${job.title || "No especificado"}</td>
-                    <td style="border: 1px solid #cbd5e1; padding: 8px; text-align: left; vertical-align: middle;">${job.company || "No especificado"}</td>
-                    <td style="border: 1px solid #cbd5e1; padding: 8px; text-align: left; vertical-align: middle;">${job.location || "No especificado"}</td>
+                    <td style="border: 1px solid #cbd5e1; padding: 8px; text-align: left; vertical-align: middle;">${escapeHtml(job.id)}</td>
+                    <td style="border: 1px solid #cbd5e1; padding: 8px; text-align: left; vertical-align: middle;">${escapeHtml(job.source)}</td>
+                    <td style="border: 1px solid #cbd5e1; padding: 8px; text-align: left; vertical-align: middle; font-weight: 500;">${escapeHtml(job.title || "No especificado")}</td>
+                    <td style="border: 1px solid #cbd5e1; padding: 8px; text-align: left; vertical-align: middle;">${escapeHtml(job.company || "No especificado")}</td>
+                    <td style="border: 1px solid #cbd5e1; padding: 8px; text-align: left; vertical-align: middle;">${escapeHtml(job.location || "No especificado")}</td>
                     <td style="border: 1px solid #cbd5e1; padding: 8px; text-align: right; vertical-align: middle;">${minSal}</td>
                     <td style="border: 1px solid #cbd5e1; padding: 8px; text-align: right; vertical-align: middle;">${maxSal}</td>
-                    <td style="border: 1px solid #cbd5e1; padding: 8px; text-align: left; vertical-align: middle;">${job.modality || "No especificado"}</td>
-                    <td style="border: 1px solid #cbd5e1; padding: 8px; vertical-align: middle; ${scoreStyle}">${job.score}</td>
+                    <td style="border: 1px solid #cbd5e1; padding: 8px; text-align: left; vertical-align: middle;">${escapeHtml(job.modality || "No especificado")}</td>
+                    <td style="border: 1px solid #cbd5e1; padding: 8px; vertical-align: middle; ${scoreStyle}">${escapeHtml(job.score)}</td>
                 </tr>
             `;
         };
@@ -286,7 +291,7 @@ export function Dashboard() {
                                 <p className="meta-info-text">
                                     {filteredJobs.length} ofertas en {meta.sources?.join(", ")}
                                 </p>
-                                <div style={{ display: "flex", gap: "8px" }}>
+                                <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
                                     {selected.length > 0 && (
                                         <button onClick={handleCompare} style={{
                                             padding: "8px 16px", backgroundColor: "#6366f1", color: "#fff",
@@ -295,6 +300,10 @@ export function Dashboard() {
                                             Comparar {selected.length} seleccionadas
                                         </button>
                                     )}
+                                    <button type="button" className="btn-secondary" onClick={handleExportExcel}
+                                        disabled={filteredJobs.length === 0}>Exportar en Excel</button>
+                                    <button type="button" className="btn-secondary" onClick={handleDownloadSQL}
+                                        disabled={filteredJobs.length === 0}>Descargar Tabla (SQL)</button>
                                     <button
                                         onClick={handleExport}
                                         disabled={exporting}
@@ -309,7 +318,7 @@ export function Dashboard() {
                                             opacity: exporting ? 0.7 : 1
                                         }}
                                     >
-                                        {exporting ? "Exportando..." : "Exportar"}
+                                        {exporting ? "Guardando..." : "Guardar en PostgreSQL"}
                                     </button>
                                 </div>
                             </div>
@@ -343,12 +352,6 @@ export function Dashboard() {
                             {exportMessage}
                         </p>
                         <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-                            <button onClick={handleExportExcel} className="btn-primary" style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "8px", padding: "12px", backgroundColor: "#10b981" }}>
-                                Exportar en Excel
-                            </button>
-                            <button onClick={handleDownloadSQL} className="btn-primary" style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "8px", padding: "12px" }}>
-                                Descargar Tabla (SQL)
-                            </button>
                             <button onClick={() => setExportSuccess(false)} className="btn-secondary" style={{ padding: "12px" }}>
                                 Cerrar
                             </button>

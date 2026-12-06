@@ -1,60 +1,39 @@
 # Realiza web scraping en el portal LinkedIn usando su API de búsqueda pública (guest).
 
+import re
 import time
 import requests
 from bs4 import BeautifulSoup
 from backend.config import HEADERS, REQUEST_TIMEOUT, DELAY_BETWEEN_REQUESTS
+from backend.scraper import SourceResult
+from backend.scraper.publication import publication_identity
 from backend.scraper.cleaner import clean_text, normalize_modality
 
 LINKEDIN_SEARCH = "https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search"
 
 
-# Realiza peticiones paginadas a LinkedIn y devuelve la lista de ofertas
-def scrape(query: str, location: str = "Peru", max_pages: int = 2) -> list[dict]:
-    jobs = []
+def scrape(query: str, location: str = "Peru", max_pages: int = 2) -> SourceResult:
+    result = SourceResult()
+    with requests.Session() as session:
+        session.headers.update(HEADERS)
+        for page in range(max_pages):
+            params = {"keywords": query, "location": location, "start": page * 25, "f_TPR": "r604800"}
+            try:
+                response = session.get(LINKEDIN_SEARCH, params=params, timeout=REQUEST_TIMEOUT)
+                response.raise_for_status()
+            except requests.RequestException as error:
+                result.record_failure(error)
+                break
 
-    # LinkedIn pagina usando un desplazamiento de 25 en 25
-    for start in range(0, max_pages * 25, 25):
-        params = {
-            "keywords": query,
-            "location": location,
-            "start": start,
-            "f_TPR": "r604800",
-        }
+            soup = BeautifulSoup(response.text, "lxml")
+            cards = soup.find_all("div", class_="base-card")
+            if not cards:
+                break
+            result.jobs.extend(job for card in cards if (job := parse_card(card)))
+            if page + 1 < max_pages:
+                time.sleep(DELAY_BETWEEN_REQUESTS * 2)
 
-        try:
-            # Petición HTTP agregando cabecera Referer para evitar bloqueos inmediatos
-            response = requests.get(
-                LINKEDIN_SEARCH,
-                params=params,
-                headers={**HEADERS, "Referer": "https://www.linkedin.com/jobs/"},
-                timeout=REQUEST_TIMEOUT,
-            )
-            # Manejo preventivo si se alcanza el límite de solicitudes por IP
-            if response.status_code == 429:
-                print("[LinkedIn] Rate limit alcanzado. Esperando...")
-                time.sleep(10)
-                continue
-            response.raise_for_status()
-        except requests.RequestException as e:
-            print(f"[LinkedIn] Error: {e}")
-            break
-
-        soup = BeautifulSoup(response.text, "lxml")
-        cards = soup.find_all("div", class_="base-card")
-
-        if not cards:
-            break
-
-        # Procesa cada contenedor de oferta de trabajo
-        for card in cards:
-            job = parse_card(card)
-            if job:
-                jobs.append(job)
-
-        time.sleep(DELAY_BETWEEN_REQUESTS * 2)
-
-    return jobs
+    return result
 
 
 # Extrae los datos de un contenedor HTML de oferta de LinkedIn
@@ -67,7 +46,11 @@ def parse_card(card) -> dict | None:
 
         link_el = card.find("a", class_="base-card__full-link")
         job_url = link_el["href"].split("?")[0] if link_el else None
-        job_id = job_url.split("-")[-1] if job_url else None
+        identity = publication_identity(job_url)
+        urn = re.fullmatch(r"urn:li:jobPosting:(\d+)", card.get("data-entity-urn", ""))
+        job_id = identity[1] if identity and identity[0] == "linkedin.com" else (urn[1] if urn else None)
+        if not job_id:
+            return None
 
         metadata_text = clean_text(metadata_el.get_text()) if metadata_el else ""
 

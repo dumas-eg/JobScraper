@@ -1,16 +1,17 @@
-// Caché en memoria de las últimas ofertas reales normalizadas.
-// Permite que la vista de Comparativa encuentre vacantes seleccionadas
-// en el Explorador aunque ya no estén en los datos de ejemplo (MOCK_JOBS).
-let cachedJobs = [];
+// Conserva las ofertas recientes para poder compararlas entre búsquedas.
+const recentJobs = new Map();
+const MAX_CACHED_JOBS = 300;
 
 export function setCachedJobs(jobs) {
-    cachedJobs = Array.isArray(jobs) ? jobs : [];
-}
-
-export function getCachedJobs() {
-    return cachedJobs;
+    for (const job of jobs) {
+        recentJobs.delete(job.id);
+        recentJobs.set(job.id, job);
+    }
+    while (recentJobs.size > MAX_CACHED_JOBS) {
+        recentJobs.delete(recentJobs.keys().next().value);
+    }
 }
 
 export function findCachedJob(id) {
-    return cachedJobs.find((job) => job.id === id) || null;
+    return recentJobs.get(id) || null;
 }
