@@ -1600,11 +1600,15 @@ body {
 }
 
 .jm-cv-section {
-  margin-top: 12pt;
+  margin-top: 18pt;
+}
+
+.jm-cv-document-header + .jm-cv-section {
+  margin-top: 24pt;
 }
 
 .jm-cv-section-title {
-  margin: 0 0 4pt;
+  margin: 0 0 6pt;
   padding-bottom: 2px;
   border-bottom: 1px solid currentColor;
   font-size: 11pt;
@@ -1617,6 +1621,10 @@ body {
   margin: 0 0 3px;
   orphans: 2;
   widows: 2;
+}
+
+.jm-cv-value:last-child {
+  margin-bottom: 0;
 }
 
 .jm-cv-editor {
