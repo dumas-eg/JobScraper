@@ -3,9 +3,12 @@ import { CvDocument, CV_SECTIONS } from "./CvDocument";
 
 // Panel derecho (60%): borrador de CV controlado por CvAssistant (Gemini + edición manual)
 // Mientras cvReady sea false se muestra un placeholder (el asistente aún recolecta datos).
-export function CvPreviewPanel({ cv, onChangeCv, onRegenerate, regenerating = false, cvReady = false }) {
+export function CvPreviewPanel({
+    cv, professionalProfile, onChangeCv, onChangeProfessionalProfile, onRegenerate, regenerating = false, cvReady = false,
+}) {
     const [editing, setEditing] = useState(false);
     const fields = [["fullName", "Nombre completo"], ["email", "Correo"], ["linkedin", "LinkedIn"], ...CV_SECTIONS];
+    const draft = { ...cv, professionalProfile };
 
     // Abre el diálogo de impresión del navegador (Guardar como PDF)
     const handleDownload = () => window.print();
@@ -45,16 +48,27 @@ export function CvPreviewPanel({ cv, onChangeCv, onRegenerate, regenerating = fa
                     <>
                         {editing && (
                             <div className="jm-cv-editor">
-                                {fields.map(([key, label]) => (
-                                    <label key={key}>
-                                        <span>{label}</span>
-                                        <textarea rows={key === "projects" || key === "experience" ? 4 : 1}
-                                            value={cv[key]} onChange={(event) => onChangeCv(key, event.target.value)} />
-                                    </label>
-                                ))}
+                                {fields.map(([key, label]) => {
+                                    const manualProfile = key === "professionalProfile";
+                                    return (
+                                        <label key={key}>
+                                            <span>{label}</span>
+                                            <textarea
+                                                rows={manualProfile || key === "projects" || key === "experience" ? 4 : 1}
+                                                value={draft[key] ?? ""}
+                                                placeholder={manualProfile ? "Opcional. Resume tu formación, fortalezas y objetivo profesional." : undefined}
+                                                onChange={(event) => {
+                                                    const value = event.target.value;
+                                                    if (manualProfile) onChangeProfessionalProfile(value);
+                                                    else onChangeCv(key, value);
+                                                }}
+                                            />
+                                        </label>
+                                    );
+                                })}
                             </div>
                         )}
-                        <CvDocument cv={cv} />
+                        <CvDocument cv={draft} />
                     </>
                 ) : (
                     <div className="jm-cv-placeholder" role="status">

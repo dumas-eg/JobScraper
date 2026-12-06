@@ -28,6 +28,7 @@ function initialSession(profile) {
     return {
         messages: [{ id: 1, sender: "assistant", text }],
         cv: profile,
+        professionalProfile: "",
         stage: 1,
         cvReady: false,
         offer: null,
@@ -159,8 +160,15 @@ function Conversation({ children, profile }) {
         ...previous, cv: { ...previous.cv, [key]: value },
     }));
 
+    const editProfessionalProfile = (professionalProfile) => setSession((previous) => ({
+        ...previous, professionalProfile,
+    }));
+
     return (
-        <CvContext.Provider value={{ ...current, sending, error, retryLocked: retryUntil > 0, opened, setOpened, input, setInput, send, reset, edit }}>
+        <CvContext.Provider value={{
+            ...current, sending, error, retryLocked: retryUntil > 0, opened, setOpened, input, setInput,
+            send, reset, edit, editProfessionalProfile,
+        }}>
             {children}
         </CvContext.Provider>
     );

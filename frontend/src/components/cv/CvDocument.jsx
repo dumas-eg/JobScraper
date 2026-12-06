@@ -1,4 +1,5 @@
 export const CV_SECTIONS = [
+    ["professionalProfile", "Perfil profesional"],
     ["education", "Educación"],
     ["experience", "Experiencia laboral"],
     ["projects", "Proyectos académicos"],
@@ -16,7 +17,7 @@ export function CvDocument({ cv }) {
                 {contact.length > 0 && <p className="jm-cv-contact">{contact.join(" · ")}</p>}
             </header>
             {CV_SECTIONS.map(([field, title]) => {
-                const lines = cv[field].split("\n").map((line) => line.trim()).filter(Boolean);
+                const lines = (cv[field] ?? "").split("\n").map((line) => line.trim()).filter(Boolean);
                 if (!lines.length) return null;
                 return (
                     <section className="jm-cv-section" key={field}>

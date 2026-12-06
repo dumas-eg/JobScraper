@@ -5,7 +5,10 @@ import { CvPreviewPanel } from "../components/cv/CvPreviewPanel";
 import { useCvSession } from "../components/cv/CvSession";
 
 export function CvAssistant() {
-    const { cv, cvReady, messages, sending, error, retryLocked, input, setInput, send, edit, reset, setOpened } = useCvSession();
+    const {
+        cv, cvReady, professionalProfile, editProfessionalProfile, messages, sending, error,
+        retryLocked, input, setInput, send, edit, reset, setOpened,
+    } = useCvSession();
     const navigate = useNavigate();
 
     useEffect(() => {
@@ -21,6 +24,7 @@ export function CvAssistant() {
                     if (window.confirm("¿Reiniciar la conversación y borrar su borrador?")) reset();
                 }} />
             <CvPreviewPanel cv={cv} cvReady={cvReady} onChangeCv={edit} regenerating={sending || retryLocked}
+                professionalProfile={professionalProfile} onChangeProfessionalProfile={editProfessionalProfile}
                 onRegenerate={() => send("Revisa y mejora el borrador actual usando los datos confirmados y los requisitos que compartí.")} />
         </div>
     );

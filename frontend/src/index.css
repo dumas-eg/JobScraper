@@ -1579,7 +1579,7 @@ body {
   box-shadow: var(--shadow-md);
   font-family: Georgia, "Times New Roman", serif;
   font-size: 11pt;
-  line-height: 1.35;
+  line-height: 1.3;
   overflow-wrap: anywhere;
 }
 
@@ -1590,7 +1590,8 @@ body {
 
 .jm-cv-doc-title {
   margin: 0;
-  font: bold 19pt/1.2 Georgia, "Times New Roman", serif;
+  font-size: 19pt;
+  font-weight: 700;
   color: inherit;
 }
 
@@ -1599,11 +1600,11 @@ body {
 }
 
 .jm-cv-section {
-  margin-top: 11px;
+  margin-top: 12pt;
 }
 
 .jm-cv-section-title {
-  margin: 0 0 4px;
+  margin: 0 0 4pt;
   padding-bottom: 2px;
   border-bottom: 1px solid currentColor;
   font-size: 11pt;
