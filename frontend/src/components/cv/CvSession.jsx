@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { useUser } from "../../context/UserContext";
-import { sendCvChatMessage } from "../../services/gemini";
+import { CV_MESSAGE_LIMIT, sendCvChatMessage } from "../../services/gemini";
 
 const CvContext = createContext(null);
 
@@ -19,7 +19,7 @@ function buildProfile(user) {
 }
 
 function initialSession(profile) {
-    const facts = [profile.fullName, profile.education, profile.email,
+    const facts = [profile.fullName, profile.education, profile.email, profile.linkedin,
         profile.projects && `Proyectos: ${profile.projects}`,
         profile.skills && `Habilidades: ${profile.skills}`].filter(Boolean);
     const text = facts.length
@@ -30,7 +30,8 @@ function initialSession(profile) {
         cv: profile,
         stage: 1,
         cvReady: false,
-        jobDescription: "",
+        offer: null,
+        awaitingDescription: false,
     };
 }
 
@@ -39,8 +40,6 @@ function limitFields(cv) {
         key, value.slice(0, ["experience", "projects"].includes(key) ? 6000 : 3500),
     ]));
 }
-
-const onlyUrl = /^(?:https?:\/\/|www\.)\S+$/i;
 
 export function CvSession({ children }) {
     const { user } = useUser();
@@ -56,6 +55,7 @@ function Conversation({ children, profile }) {
     const [session, setSession] = useState(() => initialSession(profile));
     const [sending, setSending] = useState(false);
     const [error, setError] = useState("");
+    const [retryUntil, setRetryUntil] = useState(0);
     const [opened, setOpened] = useState(false);
     const [input, setInput] = useState("");
     const active = useRef(null);
@@ -67,10 +67,24 @@ function Conversation({ children, profile }) {
 
     useEffect(() => () => active.current?.abort(), []);
 
+    useEffect(() => {
+        if (!retryUntil) return;
+        const refresh = () => {
+            const remaining = retryUntil - Date.now();
+            if (remaining <= 0) setRetryUntil(0);
+            return remaining;
+        };
+        const remaining = refresh();
+        if (remaining > 0) {
+            const timer = setTimeout(refresh, Math.min(remaining, 2147483647));
+            return () => clearTimeout(timer);
+        }
+    }, [retryUntil]);
+
     const send = async (text) => {
-        if (active.current) return;
-        const message = text?.trim().slice(0, 6000);
-        if (text !== undefined && !message) return;
+        if (active.current || Date.now() < retryUntil) return;
+        const message = text?.trim();
+        if (text !== undefined && (!message || message.length > CV_MESSAGE_LIMIT)) return;
         const messages = message
             ? [...current.messages, { id: nextId.current++, sender: "user", text: message }]
             : current.messages;
@@ -85,12 +99,16 @@ function Conversation({ children, profile }) {
         setSending(true);
         try {
             const result = await sendCvChatMessage({
-                messages: messages.slice(-12).map(({ sender, text }) => ({ sender, text: text.slice(0, 6000) })),
+                messages: messages.slice(-12).map(({ sender, text }, index, recent) => ({
+                    sender,
+                    text: index < recent.length - 1 && text.length > 4500 ? "[Mensaje largo anterior]" : text,
+                })),
                 currentCv: limitFields(current.cv),
                 profile: limitFields(profile),
                 stage: current.stage,
                 cvReady: current.cvReady,
-                jobDescription: current.jobDescription,
+                offer: current.offer,
+                awaitingDescription: current.awaitingDescription,
             }, controller.signal);
             if (controller.signal.aborted) return;
             const reply = { id: nextId.current++, sender: "assistant", text: result.reply };
@@ -101,14 +119,23 @@ function Conversation({ children, profile }) {
                         cv[key] = result.cv[key].trim();
                     }
                 }
-                const jobDescription = (result.cvReady && current.stage === 3 && !onlyUrl.test(lastMessage.text))
-                    ? lastMessage.text
-                    : previous.jobDescription;
-                return { ...previous, cv, jobDescription, stage: result.stage,
-                    cvReady: result.cvReady || previous.cvReady, messages: [...previous.messages, reply] };
+                return {
+                    ...previous, cv, stage: result.stage, cvReady: result.cvReady || previous.cvReady,
+                    offer: Object.hasOwn(result, "offer") ? result.offer : previous.offer,
+                    awaitingDescription: result.awaitingDescription ?? previous.awaitingDescription,
+                    messages: [...previous.messages, reply],
+                };
             });
         } catch (failure) {
-            if (!controller.signal.aborted) setError(failure.message);
+            if (!controller.signal.aborted) {
+                setError(failure.message);
+                if (Object.hasOwn(failure, "offer")) {
+                    setSession((previous) => ({
+                        ...previous, offer: failure.offer, awaitingDescription: failure.awaitingDescription,
+                    }));
+                }
+                if (failure.retryAfter) setRetryUntil(Date.now() + failure.retryAfter * 1000);
+            }
         } finally {
             if (active.current === controller) {
                 active.current = null;
@@ -125,6 +152,7 @@ function Conversation({ children, profile }) {
         setInput("");
         setSending(false);
         setError("");
+        setRetryUntil(0);
     };
 
     const edit = (key, value) => setSession((previous) => ({
@@ -132,7 +160,7 @@ function Conversation({ children, profile }) {
     }));
 
     return (
-        <CvContext.Provider value={{ ...current, sending, error, opened, setOpened, input, setInput, send, reset, edit }}>
+        <CvContext.Provider value={{ ...current, sending, error, retryLocked: retryUntil > 0, opened, setOpened, input, setInput, send, reset, edit }}>
             {children}
         </CvContext.Provider>
     );

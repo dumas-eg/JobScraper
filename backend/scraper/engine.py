@@ -11,10 +11,20 @@ SCRAPERS = {
 _retry_at: dict[str, tuple[float, int | None]] = {}
 
 
+def source_cooldown(name: str) -> tuple[float, int | None]:
+    retry_time, status = _retry_at.get(name, (0, None))
+    return max(0, retry_time - monotonic()), status
+
+
+def defer_source(name: str, seconds: float, status: int | None) -> None:
+    retry_time = monotonic() + seconds
+    if retry_time > _retry_at.get(name, (0, None))[0]:
+        _retry_at[name] = (retry_time, status)
+
+
 def run_all(query: str, location: str, max_pages: int, sources: list[str]) -> dict[str, SourceResult]:
     def run_scraper(name: str) -> SourceResult:
-        retry_time, http_status = _retry_at.get(name, (0, None))
-        remaining = retry_time - monotonic()
+        remaining, http_status = source_cooldown(name)
         if remaining > 0:
             return SourceResult(issue="access", retry_after=remaining, http_status=http_status)
         try:
@@ -22,7 +32,7 @@ def run_all(query: str, location: str, max_pages: int, sources: list[str]) -> di
         except Exception:
             return SourceResult(issue="unavailable")
         if result.retry_after:
-            _retry_at[name] = (monotonic() + result.retry_after, result.http_status)
+            defer_source(name, result.retry_after, result.http_status)
         return result
 
     with ThreadPoolExecutor(max_workers=len(sources)) as executor:

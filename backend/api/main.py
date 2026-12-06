@@ -3,15 +3,22 @@ from contextlib import asynccontextmanager
 import httpx
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from backend.api.cv import GeminiModels, router as cv_router
+from backend.api.cv import router as cv_router
+from backend.api.cv_gemini import GeminiModels
+from backend.api.cv_offers import OfferResolver
 from backend.api.routes import router
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    async with httpx.AsyncClient(timeout=httpx.Timeout(45, connect=5)) as client:
-        app.state.gemini_http = client
+    async with (
+        httpx.AsyncClient(timeout=httpx.Timeout(12, connect=5)) as gemini_http,
+        httpx.AsyncClient(timeout=httpx.Timeout(10, connect=4)) as offer_http,
+    ):
+        app.state.gemini_http = gemini_http
         app.state.gemini_models = GeminiModels()
+        app.state.cv_offer_http = offer_http
+        app.state.cv_offers = OfferResolver()
         yield
 
 # Inicialización de la aplicación FastAPI con metadatos del proyecto

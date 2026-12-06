@@ -5,6 +5,17 @@ from email.utils import parsedate_to_datetime
 import requests
 
 
+def retry_after_seconds(value: str) -> float:
+    if not value:
+        return 0
+    try:
+        if value.isdecimal():
+            return float(int(value))
+        return max(0, (parsedate_to_datetime(value).astimezone(UTC) - datetime.now(UTC)).total_seconds())
+    except (TypeError, ValueError, OverflowError):
+        return 0
+
+
 @dataclass
 class SourceResult:
     jobs: list[dict] = field(default_factory=list)
@@ -28,11 +39,4 @@ class SourceResult:
                 self.issue = "access" if blocked else "unavailable"
 
         if blocked:
-            delay = response.headers.get("Retry-After", "")
-            seconds = int(delay) if delay.isdecimal() else 0
-            if delay and not seconds:
-                try:
-                    seconds = (parsedate_to_datetime(delay).astimezone(UTC) - datetime.now(UTC)).total_seconds()
-                except (TypeError, ValueError, OverflowError):
-                    pass
-            self.retry_after = max(60, seconds)
+            self.retry_after = max(60, retry_after_seconds(response.headers.get("Retry-After", "")))

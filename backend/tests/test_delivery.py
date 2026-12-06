@@ -46,7 +46,8 @@ class TestApi(unittest.TestCase):
         result = self.client.post("/api/cv/chat", json=chat("https://example.test/vacante", 3))
         self.assertEqual(result.status_code, 200)
         self.assertFalse(result.json()["cvReady"])
-        self.assertIn("descripción", result.json()["reply"])
+        self.assertIn("Computrabajo o LinkedIn", result.json()["reply"])
+        self.assertTrue(result.json()["awaitingDescription"])
 
     def supply_gemini(self, handler):
         self.enterContext(patch.dict(os.environ, {"GEMINI_API_KEY": "fake-key-for-tests"}))
@@ -67,14 +68,14 @@ class TestApi(unittest.TestCase):
                     for name in ("gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-audio-preview")
                 ]})
             body = json.loads(request.content)
-            state = json.loads(body["contents"][0]["parts"][0]["text"])
+            state = json.loads(body["contents"][0]["parts"][0]["text"].split("\n", 1)[1])
             self.assertIn("Prototipo de energía", state["currentCv"]["projects"])
             self.assertEqual(state["profile"], {"email": "ana@example.test"})
-            self.assertIn("Nunca afirmes", body["systemInstruction"]["parts"][0]["text"])
+            self.assertIn("Nunca pidas", body["systemInstruction"]["parts"][0]["text"])
             final = state["stage"] == 3
-            self.assertIn("flash:generateContent" if final else "flash-lite:generateContent", request.url.path)
-            if not final:
-                self.assertEqual(body["generationConfig"]["thinkingConfig"]["thinkingBudget"], 0)
+            self.assertIn("flash:generateContent", request.url.path)
+            self.assertNotIn("thinkingConfig", body["generationConfig"])
+            self.assertEqual(body["generationConfig"]["responseMimeType"], "application/json")
             answer = {
                 "reply": "Borrador listo." if final else "Copia y pega el enlace.",
                 "stage": 4 if final else 3, "cvReady": final,
@@ -112,7 +113,7 @@ class TestApi(unittest.TestCase):
         with patch.dict(os.environ, {"GEMINI_CHAT_MODEL": "gemini-missing"}):
             result = self.client.post("/api/cv/chat", json=chat())
         self.assertEqual(result.status_code, 503)
-        self.assertIn("GEMINI_CHAT_MODEL", result.json()["detail"])
+        self.assertIn("modelo de Gemini", result.json()["detail"])
 
     def test_search_partial_cache_and_export(self):
         request = {"search": {"query": "Python", "location": "Lima"}, "profile": {"title": "Python"}}

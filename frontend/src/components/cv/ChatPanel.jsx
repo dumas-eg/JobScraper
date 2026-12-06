@@ -1,7 +1,9 @@
 import { useRef, useEffect } from "react";
+import { CV_MESSAGE_LIMIT } from "../../services/gemini";
 
-export function ChatPanel({ messages, text, onChangeText, onSend, onRetry, sending, error, onMinimize, onReset }) {
+export function ChatPanel({ messages, text, onChangeText, onSend, onRetry, sending, error, retryLocked, onMinimize, onReset }) {
     const messagesRef = useRef(null);
+    const messageTooLong = text.trim().length > CV_MESSAGE_LIMIT;
 
     useEffect(() => {
         const panel = messagesRef.current;
@@ -10,7 +12,7 @@ export function ChatPanel({ messages, text, onChangeText, onSend, onRetry, sendi
 
     const handleSubmit = (e) => {
         e.preventDefault();
-        if (!text.trim() || sending) return;
+        if (!text.trim() || sending || retryLocked || messageTooLong) return;
         onSend(text);
         onChangeText("");
     };
@@ -46,15 +48,20 @@ export function ChatPanel({ messages, text, onChangeText, onSend, onRetry, sendi
             {error && (
                 <div className="jm-cv-error" role="alert">
                     <span>{error}</span>
-                    <button type="button" className="jm-clear-btn" onClick={onRetry}>Reintentar</button>
+                    <button type="button" className="jm-clear-btn" onClick={onRetry} disabled={retryLocked || sending}>Reintentar</button>
                 </div>
+            )}
+
+            {messageTooLong && (
+                <p className="jm-cv-error" role="status" id="jm-cv-message-limit">
+                    El mensaje supera los 40 000 caracteres. Conserva la descripción y los requisitos principales.
+                </p>
             )}
 
             {/* Campo de entrada con botón de envío morado */}
             <form className="jm-chat-inputbar" onSubmit={handleSubmit}>
                 <textarea
                     rows={2}
-                    maxLength={6000}
                     onKeyDown={(event) => {
                         if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
                             event.preventDefault();
@@ -65,13 +72,14 @@ export function ChatPanel({ messages, text, onChangeText, onSend, onRetry, sendi
                     onChange={(e) => onChangeText(e.target.value)}
                     placeholder="Escribe tu mensaje..."
                     aria-label="Escribe tu mensaje..."
+                    aria-describedby={messageTooLong ? "jm-cv-message-limit" : undefined}
                     disabled={sending}
                 />
                 <button
                     type="submit"
                     className="jm-send-btn"
                     aria-label="Enviar mensaje"
-                    disabled={sending}
+                    disabled={sending || retryLocked || messageTooLong}
                 >
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                         <path d="m22 2-7 20-4-9-9-4Z" />
