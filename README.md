@@ -2,18 +2,15 @@
 
 JobMatch reúne ofertas de LinkedIn y Computrabajo Perú para estudiantes y recién egresados. Permite buscar, filtrar, comparar y adaptar un CV a la vacante cuyo enlace copia y pega el estudiante. El frontend usa React y Vite. FastAPI coordina la búsqueda y la integración con Gemini.
 
-## Instalación en Windows 11
+## Instalación en Windows 10 u 11
 
-Instala Git, Python 3.11.9 y Node.js 20.20.2 (incluye npm). Vite 8 requiere Node.js 20.19 o posterior dentro de la serie 20. Ejecuta estos comandos en PowerShell desde la raíz de tu copia de trabajo.
+1. Instala Python 3.11. El instalador de Python debe habilitar el lanzador `py` o la opción **Add python.exe to PATH**. [Descargar Python 3.11.9](https://www.python.org/downloads/release/python-3119/)
+2. Instala Node.js para Windows x64 o ARM64 con el componente npm. JobMatch requiere Node.js 20.19 o posterior dentro de la serie 20, o Node.js 22.12 o posterior, y npm 7 o posterior. [Descargar Node.js](https://nodejs.org/en/download/)
+3. Descarga la rama `mejoras-entrega` como ZIP y extrae todos los archivos, o abre una copia existente del repositorio en esa rama. [Ver la rama mejoras-entrega](https://github.com/dumas-eg/JobScraper/tree/mejoras-entrega)
+4. En la carpeta extraída, haz doble clic en **install.bat**. El instalador prepara las dependencias del proyecto y ofrece abrir `backend/.env` en el Bloc de notas. Elige **S** para configurar Gemini o **N** para continuar sin el asistente de CV.
+5. Cuando termine la instalación, haz doble clic en **start.bat**. Abre [JobMatch en el navegador](http://127.0.0.1:5173/).
 
-```powershell
-py -3.11 -m venv backend\.venv
-.\backend\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt
-npm.cmd --prefix frontend ci
-.\start.bat
-```
-
-Abre **http://127.0.0.1:5173/**. El backend responde en **http://127.0.0.1:8000/health**. El lanzador abre dos terminales. Ciérralas con `Ctrl+C` para detener los servicios. No es necesario activar el entorno virtual, instalar Docker ni usar VS Code.
+Puedes volver a ejecutar `install.bat` para reinstalar las dependencias. Conserva `backend/.env` y reutiliza un entorno virtual compatible. `start.bat` abre dos terminales. Usa `Ctrl+C` en cada una para detener los servicios. [Consultar el estado del backend](http://127.0.0.1:8000/health)
 
 También puedes arrancar ambos servicios manualmente desde dos terminales en la raíz del repositorio.
 
@@ -29,10 +26,11 @@ El frontend utiliza `/api` en el mismo origen. Vite reenvía estas solicitudes a
 
 ## Asistente de CV y Gemini
 
-1. Copia el ejemplo a un archivo local de configuración.
+1. Abre `backend/.env` en el Bloc de notas y rellena `GEMINI_API_KEY`. `install.bat` crea el archivo cuando hace falta. Si instalaste las dependencias manualmente, puedes crearlo desde PowerShell conservando cualquier archivo existente.
 
    ```powershell
-   Copy-Item backend\.env.example backend\.env
+   if (-not (Test-Path backend\.env)) { Copy-Item backend\.env.example backend\.env }
+   notepad.exe backend\.env
    ```
 
 2. Si antes usabas `VITE_GEMINI_API_KEY`, elimina la variable del entorno de Vite (por ejemplo, `frontend/.env` o `frontend/.env.local`) y coloca su valor exclusivamente en `GEMINI_API_KEY` de `backend/.env`. Si ya compilaste o distribuiste un frontend con esa clave, revócala y genera una nueva en Google AI Studio.
