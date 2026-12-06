@@ -1,11 +1,15 @@
+import asyncio
+import io
 import json
 import os
 import unittest
+from contextlib import asynccontextmanager, redirect_stdout
 from unittest.mock import patch
 
 import httpx
 from fastapi.testclient import TestClient
 
+from backend import cv_smoke
 from backend.api import cv_offers, routes
 from backend.api.cv_gemini import API_URL
 from backend.api.main import app
@@ -83,7 +87,7 @@ class TestCvStability(unittest.TestCase):
             self.messages.append({"sender": "assistant", "text": body["reply"]})
         return response
 
-    def test_confirmation_cached_computrabajo_and_concrete_followup(self):
+    def test_confirmation_cached_computrabajo_generates_without_extra_question(self):
         calls = []
 
         def gemini(request):
@@ -94,13 +98,14 @@ class TestCvStability(unittest.TestCase):
             self.assertEqual(state["offer"]["description"], REQUIREMENTS)
             self.assertEqual(state["currentCv"]["projects"], PROFILE["projects"])
             self.assertEqual(state["currentCv"]["skills"], "Java, SQL")
-            prompt = body["systemInstruction"]["parts"][0]["text"]
-            self.assertIn("Nunca pidas", prompt)
-            if len(calls) == 1:
-                self.assertNotIn(CT_URL, body["contents"][-1]["parts"][-1]["text"])
-                return candidate("¿Qué parte del e-commerce desarrollaste con Java?", stage=3, ready=False, cv={})
-            self.assertIn("El catálogo", body["contents"][-1]["parts"][-1]["text"])
-            return candidate("Tu borrador está listo.", cv={"projects": "Implementación del catálogo en Java"})
+            self.assertNotIn(CT_URL, body["contents"][-1]["parts"][-1]["text"])
+            self.assertNotIn("stage", body["generationConfig"]["responseSchema"]["properties"])
+            return httpx.Response(200, json={"candidates": [{
+                "finishReason": "STOP", "content": {"parts": [
+                    {"text": 'Aquí tienes el CV:\n```json\n{"projects": [{"title": "Sistema e-commerce", '},
+                    {"text": '"description": "Implementación del catálogo en Java"}], "skills": ["Java", "SQL"]}\n```'},
+                ]},
+            }]})
 
         def unreachable(request):
             self.fail("La vacante estaba disponible en la caché de búsqueda")
@@ -118,10 +123,37 @@ class TestCvStability(unittest.TestCase):
         self.assertIn("enlace", response.json()["reply"])
         self.assertEqual(self.stage, 3)
         self.assertEqual(calls, [])
-        self.assertFalse(self.send("Aquí está el enlace: " + CT_URL + ".").json()["cvReady"])
+        self.assertTrue(self.send("Aquí está el enlace: " + CT_URL + ".").json()["cvReady"])
+        self.assertEqual(self.stage, 4)
         self.assertEqual(self.offer["source"], "Computrabajo")
-        self.assertTrue(self.send("El catálogo de productos.").json()["cvReady"])
         self.assertIn("catálogo en Java", self.cv["projects"])
+        self.assertEqual(self.cv["email"], PROFILE["email"])
+
+    def test_offer_with_missing_identity_asks_only_what_is_missing(self):
+        self.cv["fullName"] = ""
+        self.stage = 2
+
+        def gemini(request):
+            if request.method == "GET":
+                return model_catalog("gemini-3.5-flash")
+            body, state = payload(request)
+            self.assertEqual(body["generationConfig"]["thinkingConfig"], {"thinkingLevel": "LOW"})
+            self.assertEqual(state["currentCv"]["projects"], PROFILE["projects"])
+            self.assertEqual(state["offer"]["source"], "manual")
+            last = body["contents"][-1]["parts"][-1]["text"]
+            if "Ana Ejemplo" not in last:
+                return candidate("¿Qué nombre quieres que figure en el CV?", stage=4, ready=True, cv={})
+            return candidate("", stage=1, ready=False, cv={"full_name": "Ana Ejemplo", "projects": ["Catálogo en Java"]})
+
+        self.transport("gemini_http", gemini)
+        self.awaiting = True
+        first = self.send(REQUIREMENTS)
+        self.assertEqual(first.status_code, 200, first.text)
+        self.assertFalse(first.json()["cvReady"])
+        self.assertEqual(self.stage, 2)
+        self.assertIn("nombre", first.json()["reply"])
+        self.assertTrue(self.send("Ana Ejemplo.").json()["cvReady"])
+        self.assertEqual(self.stage, 4)
 
     def test_profile_correction_is_retained_and_honored_with_linkedin_offer(self):
         downloads = []
@@ -220,7 +252,10 @@ class TestCvStability(unittest.TestCase):
             if len(attempts) <= 2:
                 raise httpx.ReadTimeout("simulation", request=request)
             if len(attempts) == 3:
-                return candidate("Parcial.", finish="MAX_TOKENS")
+                return httpx.Response(200, json={
+                    "candidates": [{"finishReason": "MAX_TOKENS", "content": {"parts": [{"thought": True, "text": "private"}]}}],
+                    "usageMetadata": {"promptTokenCount": 400, "thoughtsTokenCount": 16380, "totalTokenCount": 16780},
+                })
             return candidate("Borrador listo.")
 
         self.transport("gemini_http", gemini)
@@ -262,6 +297,68 @@ class TestCvStability(unittest.TestCase):
         self.assertIn("credencial", result.json()["detail"])
         self.assertEqual(len(calls), 3)
 
+    def test_reproduces_timeout_then_accepts_flat_realistic_gemini_envelope(self):
+        attempts = []
+
+        def gemini(request):
+            if request.method == "GET":
+                return model_catalog("gemini-3.5-flash")
+            body, state = payload(request)
+            self.assertEqual(state["offer"]["source"], "manual")
+            self.assertNotIn("required", body["generationConfig"]["responseSchema"])
+            attempts.append(body)
+            if len(attempts) == 1:
+                raise httpx.ReadTimeout("private transport diagnostic", request=request)
+            return httpx.Response(200, json={
+                "candidates": [{"finishReason": "MAX_TOKENS", "content": {"role": "model", "parts": [
+                    {"thought": True, "text": "private reasoning"},
+                    {"text": '{"projects":"Redacción del catálogo en Java", "skills":["Java","SQL"]}'},
+                ]}}],
+                "usageMetadata": {"promptTokenCount": 1096, "thoughtsTokenCount": 16200,
+                                  "candidatesTokenCount": 91, "totalTokenCount": 17387},
+            })
+
+        self.transport("gemini_http", gemini)
+        self.send("Confirmo.")
+        with self.assertLogs("uvicorn.error", level="INFO") as logs:
+            response = self.send("Requisitos: Java y SQL para desarrollar el catálogo.")
+        self.assertTrue(response.json()["cvReady"])
+        self.assertEqual(response.json()["stage"], 4)
+        self.assertEqual(response.json()["cv"]["skills"], "Java, SQL")
+        output = "\n".join(logs.output)
+        for field in ("reason=provider_read_timeout", "finishReason=MAX_TOKENS", "thoughts_tokens=16200", "output_tokens=91"):
+            self.assertIn(field, output)
+        for sensitive in ("private reasoning", "private transport diagnostic", PROFILE["email"], "cv-fixture-key"):
+            self.assertNotIn(sensitive, output)
+
+    def test_invalid_draft_reports_the_exact_reason_and_does_not_publish_partial_json(self):
+        attempts = []
+
+        def gemini(request):
+            if request.method == "GET":
+                return model_catalog("gemini-3.5-flash")
+            body, _ = payload(request)
+            attempts.append(body["generationConfig"])
+            if len(attempts) == 1:
+                return httpx.Response(200, json={"candidates": [{"finishReason": "STOP", "content": {
+                    "parts": [{"text": '{"reply":"Borrador listo","cvReady":true,"cv":{}}'}],
+                }}]})
+            return httpx.Response(200, json={"candidates": [{"finishReason": "MAX_TOKENS", "content": {
+                "parts": [{"text": '{"cv":{"projects":"Contenido válido pero envuelto en JSON sin cerrar"}'}],
+            }}]})
+
+        self.transport("gemini_http", gemini)
+        self.send("Confirmo.")
+        with self.assertLogs("uvicorn.error", level="INFO") as logs:
+            response = self.send("Requisitos: Java y SQL para desarrollar el catálogo.")
+        self.assertEqual(response.status_code, 502)
+        self.assertFalse(self.ready)
+        self.assertEqual(response.json()["diagnostic"]["reason"], "truncated_json")
+        self.assertIn("reason=no_draft_sections", "\n".join(logs.output))
+        self.assertIn("reason=truncated_json", "\n".join(logs.output))
+        self.assertIn("responseSchema", attempts[0])
+        self.assertNotIn("responseMimeType", attempts[1])
+
     def test_schema_fallback_and_stale_model_reselection_are_bounded(self):
         modes = []
 
@@ -279,6 +376,7 @@ class TestCvStability(unittest.TestCase):
         self.assertEqual(len(modes), 2)
         self.assertIn("responseSchema", modes[0])
         self.assertNotIn("responseSchema", modes[1])
+        self.assertNotIn("thinkingConfig", modes[1])
 
         called = []
 
@@ -294,3 +392,35 @@ class TestCvStability(unittest.TestCase):
         self.assertEqual(self.send("Terminé mi proyecto con Java.").status_code, 200)
         self.assertEqual(len(called), 2)
         self.assertIn("gemini-2.5-flash:", called[-1])
+
+
+class TestCvSmoke(unittest.TestCase):
+    def test_command_runs_full_draft_path_without_printing_profile(self):
+        original = cv_smoke.lifespan
+
+        def provider(request):
+            if request.method == "GET":
+                return model_catalog("gemini-3.5-flash")
+            _, state = payload(request)
+            self.assertEqual(state["offer"]["source"], "manual")
+            self.assertEqual(state["currentCv"], cv_smoke.PROFILE)
+            return httpx.Response(200, json={"candidates": [{
+                "finishReason": "STOP", "content": {"parts": [{
+                    "text": '{"projects":"Catálogo de un prototipo académico desarrollado en Java", "skills":"Java y SQL"}',
+                }]},
+            }]})
+
+        @asynccontextmanager
+        async def lifespan_with_simulation(app):
+            async with original(app):
+                async with httpx.AsyncClient(transport=httpx.MockTransport(provider)) as simulated:
+                    app.state.gemini_http = simulated
+                    yield
+
+        output = io.StringIO()
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "cv-fixture-key", "GEMINI_CV_MODEL": "gemini-3.5-flash"}):
+            with patch.object(cv_smoke, "lifespan", lifespan_with_simulation), redirect_stdout(output):
+                self.assertEqual(asyncio.run(cv_smoke.run()), 0)
+        self.assertIn("CV estructurado generado correctamente", output.getvalue())
+        self.assertNotIn(cv_smoke.PROFILE["email"], output.getvalue())
+        self.assertNotIn("cv-fixture-key", output.getvalue())

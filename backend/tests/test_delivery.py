@@ -22,10 +22,10 @@ def job(job_id, source="Computrabajo"):
     }
 
 
-def chat(text="Sí, confirmo mis datos.", stage=1):
+def chat(text="Quiero preparar mi CV.", stage=2):
     return {
         "messages": [{"sender": "user", "text": text}],
-        "currentCv": {"projects": "Prototipo de energía", "skills": "Python"},
+        "currentCv": {"fullName": "Ana Ejemplo", "projects": "Prototipo de energía", "skills": "Python"},
         "profile": {"email": "ana@example.test", "skills": "Python"},
         "stage": stage,
     }
@@ -71,7 +71,7 @@ class TestApi(unittest.TestCase):
             state = json.loads(body["contents"][0]["parts"][0]["text"].split("\n", 1)[1])
             self.assertIn("Prototipo de energía", state["currentCv"]["projects"])
             self.assertEqual(state["profile"], {"email": "ana@example.test"})
-            self.assertIn("Nunca pidas", body["systemInstruction"]["parts"][0]["text"])
+            self.assertIn("No inventes", body["systemInstruction"]["parts"][0]["text"])
             final = state["stage"] == 3
             self.assertIn("flash:generateContent", request.url.path)
             self.assertNotIn("thinkingConfig", body["generationConfig"])

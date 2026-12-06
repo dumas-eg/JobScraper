@@ -36,10 +36,20 @@ El frontend utiliza `/api` en el mismo origen. Vite reenvía estas solicitudes a
    ```
 
 2. Si antes usabas `VITE_GEMINI_API_KEY`, elimina la variable del entorno de Vite (por ejemplo, `frontend/.env` o `frontend/.env.local`) y coloca su valor exclusivamente en `GEMINI_API_KEY` de `backend/.env`. Si ya compilaste o distribuiste un frontend con esa clave, revócala y genera una nueva en Google AI Studio.
-3. Deja `GEMINI_CHAT_MODEL` y `GEMINI_CV_MODEL` vacíos para que el backend seleccione un Gemini Flash estable del catálogo disponible para tu clave. Si el catálogo solo ofrece Flash-Lite estable, el asistente lo utiliza como respaldo. Si defines un modelo explícito, el backend comprueba que figure en el catálogo y admita `generateContent`. El nivel de razonamiento usa el valor predeterminado del modelo.
+3. Deja `GEMINI_CHAT_MODEL` y `GEMINI_CV_MODEL` vacíos para que el backend seleccione un Gemini Flash estable del catálogo disponible para tu clave. Si el catálogo solo ofrece Flash-Lite estable, el asistente lo utiliza como respaldo. Si defines un modelo explícito, el backend comprueba que figure en el catálogo y admita `generateContent`. En Gemini 3 Flash el asistente solicita un nivel de razonamiento bajo para dejar margen al texto del CV. El presupuesto de salida se ajusta al máximo declarado por el modelo. Si Gemini rechaza las opciones de formato o razonamiento, el segundo intento usa una configuración más simple.
 4. Reinicia FastAPI y Vite después de migrar la configuración. El perfil pertinente y los mensajes recientes se envían a Gemini al usar el asistente. La clave se usa en el servidor y los archivos locales de entorno se excluyen de Git.
 
 Copia un enlace directo de Computrabajo o LinkedIn desde Empleos y pégalo en el chat. JobMatch reutiliza la oferta de la caché cuando está disponible. Si hace falta, consulta el portal. Cuando el enlace no aporta información suficiente, puedes pegar la descripción o los requisitos en un mensaje de hasta 40 000 caracteres. Al minimizar puedes volver con el botón flotante. La conversación, la etapa y el borrador permanecen en memoria durante la navegación de la misma pestaña. Cerrar sesión, salir a la pantalla de acceso, recargar la página o reiniciar el chat borra esa conversación. Si Gemini devuelve un fallo temporal, puedes reintentar el último mensaje sin duplicarlo. El backend admite hasta dos peticiones de generación por turno y respeta la pausa indicada por el proveedor ante un límite de uso. Desde el editor puedes revisar el borrador. Al pulsar **Descargar PDF**, elige **Guardar como PDF** en el navegador y desactiva encabezados y pies de página si aparecen.
+
+### Probar Gemini con datos ficticios
+
+Desde la raíz del repositorio en PowerShell, con `GEMINI_API_KEY` ya configurada en `backend/.env`:
+
+```powershell
+.\backend\.venv\Scripts\python.exe -m backend.cv_smoke --model gemini-3.5-flash
+```
+
+Puedes omitir `--model` para usar la configuración habitual del backend. La prueba ejecuta la misma ruta de generación del asistente con un perfil y una vacante ficticios. Funciona sin iniciar la aplicación ni consultar portales y puede consumir cuota de Gemini. Al terminar indica si se generó un CV estructurado. La terminal muestra el modelo, `finishReason`, el uso de tokens y el motivo de validación de cada intento. Los diagnósticos excluyen la clave, el perfil, la vacante y el texto generado.
 
 ## PostgreSQL opcional
 

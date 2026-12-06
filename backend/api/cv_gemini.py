@@ -17,6 +17,12 @@ STABLE_FLASH = re.compile(r"^gemini-(\d+(?:\.\d+)?)-flash(-lite)?$")
 MODEL_ID = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9.-]{0,99}$")
 RETRY_PAUSE = 0.8
 
+BLOCKED = {"SAFETY", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII", "RECITATION",
+           "IMAGE_SAFETY", "IMAGE_PROHIBITED_CONTENT", "IMAGE_RECITATION", "ESCALATION"}
+FINISH_REASONS = BLOCKED | {"STOP", "MAX_TOKENS", "FINISH_REASON_UNSPECIFIED", "OTHER", "LANGUAGE",
+                            "MALFORMED_RESPONSE", "MALFORMED_FUNCTION_CALL", "UNEXPECTED_TOOL_CALL",
+                            "TOO_MANY_TOOL_CALLS", "MISSING_THOUGHT_SIGNATURE", "NO_IMAGE", "IMAGE_OTHER"}
+
 ERROR_MESSAGES = {
     "auth": (503, "Gemini rechazó la credencial o los permisos. Revisa GEMINI_API_KEY y el acceso al modelo."),
     "configuration": (503, "Gemini rechazó la configuración del modelo para esta solicitud."),
@@ -29,12 +35,32 @@ ERROR_MESSAGES = {
 }
 
 
+def safe_finish(value: object) -> str:
+    if not isinstance(value, str) or not value:
+        return "none"
+    return value if value in FINISH_REASONS else "unrecognized"
+
+
+def response_metrics(data: object) -> dict:
+    body = data if isinstance(data, dict) else {}
+    candidates = body.get("candidates")
+    first = candidates[0] if isinstance(candidates, list) and candidates and isinstance(candidates[0], dict) else {}
+    usage = body.get("usageMetadata")
+    usage = usage if isinstance(usage, dict) else {}
+    metrics = {"finishReason": safe_finish(first.get("finishReason"))}
+    for name in ("promptTokenCount", "thoughtsTokenCount", "candidatesTokenCount", "totalTokenCount"):
+        number = usage.get(name)
+        metrics[name] = number if type(number) is int and 0 <= number < 10**9 else None
+    return metrics
+
+
 class GeminiFailure(Exception):
-    def __init__(self, kind: str, *, status: int | None = None, retry_after: int = 0):
+    def __init__(self, kind: str, *, status: int | None = None, retry_after: int = 0, reason: str = ""):
         super().__init__(kind)
         self.kind = kind
         self.status = status
         self.retry_after = retry_after
+        self.reason = reason or kind
 
     def public_error(self):
         if self.kind == "quota":
@@ -87,7 +113,10 @@ class GeminiModels:
                 reasons, message = set(), ""
             if {"API_KEY_INVALID", "API_KEY_SERVICE_BLOCKED"} & reasons or "apikeynotvalid" in message:
                 return GeminiFailure("auth", status=code)
-            if structured and any(token in message for token in ("responseschema", "responsemimetype", "responseformat")):
+            if structured and any(token in message for token in (
+                "responseschema", "responsemimetype", "responseformat", "responsejsonschema",
+                "thinkinglevel", "thinkingconfig", "thinkingbudget",
+            )):
                 return GeminiFailure("format", status=code)
         return GeminiFailure("configuration", status=code)
 
@@ -115,7 +144,7 @@ class GeminiModels:
                                     limits[name] = limit
                             token = page.get("nextPageToken")
                         except (AttributeError, KeyError, TypeError, ValueError) as exc:
-                            raise GeminiFailure("incomplete") from exc
+                            raise GeminiFailure("incomplete", reason="invalid_catalog") from exc
                         if not token:
                             break
                         params["pageToken"] = token
@@ -123,17 +152,27 @@ class GeminiModels:
                 self.output_limits = limits
                 self.expires = monotonic() + 900
 
-        setting = "GEMINI_CV_MODEL" if final else "GEMINI_CHAT_MODEL"
-        configured = os.getenv(setting, "").strip().removeprefix("models/")
+        configured = self.configured_model(final)
         if configured:
             if configured in self.catalog and configured != stale:
                 return configured
-            raise GeminiFailure("model")
+            raise GeminiFailure("model", reason="configured_model_unavailable")
 
-        stable = [(model, STABLE_FLASH.fullmatch(model)) for model in self.catalog if model != stale]
+        model = self.preferred(stale)
+        if not model:
+            raise GeminiFailure("model", reason="no_compatible_model")
+        return model
+
+    @staticmethod
+    def configured_model(final: bool) -> str:
+        setting = "GEMINI_CV_MODEL" if final else "GEMINI_CHAT_MODEL"
+        return os.getenv(setting, "").strip().removeprefix("models/")
+
+    def preferred(self, exclude: str = "") -> str:
+        stable = [(model, STABLE_FLASH.fullmatch(model)) for model in self.catalog if model != exclude]
         ranked = [(model, match) for model, match in stable if match]
         if not ranked:
-            raise GeminiFailure("model")
+            return ""
         return max(ranked, key=lambda entry: (
             not entry[1][2], tuple(map(int, entry[1][1].split("."))),
         ))[0]
@@ -143,49 +182,73 @@ class GeminiModels:
         model = ""
         stale = ""
         structured = True
-        tokens = 8192 if final else 4096
+        reasoning = True
+        tokens = 16384 if final else 8192
         for attempt in (1, 2):
             started = monotonic()
+            metrics = response_metrics(None)
+            http_status = None
+            budget = None
             try:
                 self.check_quota()
                 if not model:
                     model = await self.select(client, headers, final, stale)
-                config = {"temperature": 0.3, "maxOutputTokens": min(tokens, self.output_limits.get(model, tokens))}
+                budget = min(tokens, self.output_limits.get(model, tokens))
+                config = {"maxOutputTokens": budget}
                 if structured:
                     config.update(responseMimeType="application/json", responseSchema=schema)
-                timeout = httpx.Timeout(60 if final else 45, connect=8)
+                if reasoning and STABLE_FLASH.fullmatch(model) and model.startswith(("gemini-3-", "gemini-3.")):
+                    config["thinkingConfig"] = {"thinkingLevel": "LOW"}
+                timeout = httpx.Timeout(100 if final else 65, connect=8)
                 response = await client.post(
                     f"{API_URL}/models/{model}:generateContent",
                     headers=headers, json={**payload, "generationConfig": config}, timeout=timeout,
                 )
+                http_status = response.status_code
                 if not response.is_success:
-                    raise self.response_error(response, structured=structured)
+                    raise self.response_error(response, structured=structured or "thinkingConfig" in config)
                 try:
-                    answer = parse(response.json())
-                except ValueError as exc:
-                    raise GeminiFailure("incomplete") from exc
-                logger.info("CV %s gemini model=%s attempt=%s outcome=ok elapsed_ms=%s",
-                            request_id, model, attempt, int((monotonic() - started) * 1000))
+                    data = response.json()
+                except (ValueError, RecursionError) as exc:
+                    raise GeminiFailure("incomplete", reason="invalid_provider_envelope") from exc
+                metrics = response_metrics(data)
+                answer = parse(data)
+                self.log_attempt(request_id, model, attempt, "ok", answer.reason, http_status, budget, metrics, started)
                 return answer
             except (TimeoutError, httpx.TimeoutException):
-                failure = GeminiFailure("timeout")
+                failure = GeminiFailure("timeout", reason="provider_read_timeout" if model else "catalog_timeout")
             except httpx.RequestError:
-                failure = GeminiFailure("connection")
+                failure = GeminiFailure("connection", reason="provider_connection" if model else "catalog_connection")
             except GeminiFailure as exc:
                 failure = exc
 
-            logger.info("CV %s gemini model=%s attempt=%s outcome=%s http=%s elapsed_ms=%s",
-                        request_id, model or "catalog", attempt, failure.kind, failure.status,
-                        int((monotonic() - started) * 1000))
+            self.log_attempt(request_id, model, attempt, failure.kind, failure.reason,
+                             http_status if http_status is not None else failure.status, budget, metrics, started)
             if attempt == 2:
                 raise failure
-            if failure.kind == "model" and failure.status == 404 and model:
+            if failure.kind == "model" and failure.status == 404 and model and not self.configured_model(final):
                 stale, model = model, ""
             elif failure.kind == "format":
-                structured = False
-            elif failure.kind == "incomplete":
-                tokens = 12288 if final else 8192
-            elif failure.kind in {"connection", "temporary", "timeout"}:
+                structured, reasoning = False, False
+            elif failure.kind == "incomplete" and model:
+                tokens = 32768 if final else 16384
+                # Un límite de tokens indica que el formato no causó el corte.
+                # Para las demás respuestas inválidas, el segundo intento usa el
+                # JSON indicado en el prompt sin imponer el esquema al proveedor.
+                structured = metrics["finishReason"] == "MAX_TOKENS"
+            elif failure.kind in {"connection", "temporary", "timeout", "incomplete"}:
+                if model and not self.configured_model(final):
+                    model = self.preferred(model) or model
                 await asyncio.sleep(RETRY_PAUSE)
             else:
                 raise failure
+
+    @staticmethod
+    def log_attempt(request_id, model, attempt, outcome, reason, http_status, budget, metrics, started):
+        logger.info(
+            "CV %s gemini model=%s attempt=%s outcome=%s reason=%s http=%s finishReason=%s "
+            "prompt_tokens=%s thoughts_tokens=%s output_tokens=%s total_tokens=%s max_output_tokens=%s elapsed_ms=%s",
+            request_id, model or "catalog", attempt, outcome, reason, http_status, metrics["finishReason"],
+            metrics["promptTokenCount"], metrics["thoughtsTokenCount"], metrics["candidatesTokenCount"],
+            metrics["totalTokenCount"], budget, int((monotonic() - started) * 1000),
+        )

@@ -4,7 +4,7 @@ export const CV_MESSAGE_LIMIT = 40000;
 
 export async function sendCvChatMessage(conversation, signal) {
     try {
-        const { data } = await api.post("/cv/chat", conversation, { signal, timeout: 165000 });
+        const { data } = await api.post("/cv/chat", conversation, { signal, timeout: 255000 });
         return data;
     } catch (error) {
         if (signal.aborted) throw error;
