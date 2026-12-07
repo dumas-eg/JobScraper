@@ -2,7 +2,7 @@
 
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from unicodedata import normalize
 
 from backend.api.cv_gemini import BLOCKED, GeminiFailure, safe_finish
@@ -29,8 +29,17 @@ ENTRY_FIELDS = {
     "responsibilities", "language", "idioma", "level", "nivel",
 }
 SECTION_SCHEMA = {"type": "OBJECT", "properties": {key: {"type": "STRING"} for key in FIELD_LIMITS}}
-INTAKE_SCHEMA = {"type": "OBJECT", "properties": {"reply": {"type": "STRING"}, "cv": SECTION_SCHEMA}}
-DRAFT_SCHEMA = {"type": "OBJECT", "properties": {**SECTION_SCHEMA["properties"], "reply": {"type": "STRING"}}}
+TEXT = {"type": "STRING"}
+TEXT_LIST = {"type": "ARRAY", "items": TEXT}
+INTAKE_SCHEMA = {"type": "OBJECT", "properties": {"reply": TEXT, "cv": SECTION_SCHEMA, "interest": TEXT}}
+ADAPTATION_SCHEMA = {"type": "OBJECT", "properties": {
+    "criteria": {"type": "ARRAY", "items": {"type": "OBJECT", "properties": {
+        "quote": TEXT, "kind": TEXT, "evidence": TEXT, "projectIds": TEXT_LIST,
+    }}},
+    "skillGroups": {"type": "ARRAY", "items": {"type": "OBJECT", "properties": {
+        "label": TEXT, "skillIds": TEXT_LIST,
+    }}},
+}}
 
 
 @dataclass(frozen=True)
@@ -38,6 +47,8 @@ class GeminiContent:
     reply: str
     fields: dict[str, str]
     reason: str
+    plan: dict[str, list] = field(default_factory=dict)
+    interest: str = ""
 
 
 def canonical_key(value: str) -> str:
@@ -59,7 +70,7 @@ def field_text(value: object, delimiter: str = "\n", depth: int = 0) -> str:
     return ""
 
 
-def read_content(data: object, *, draft: bool, need_sections: bool) -> GeminiContent:
+def read_content(data: object, *, draft: bool) -> GeminiContent:
     body = data if isinstance(data, dict) else {}
     feedback = body.get("promptFeedback")
     block_reason = feedback.get("blockReason") if isinstance(feedback, dict) else None
@@ -119,11 +130,15 @@ def read_content(data: object, *, draft: bool, need_sections: bool) -> GeminiCon
                     fields[field] = formatted[:FIELD_LIMITS[field]]
         reply = raw.get("reply")
         reply = reply.strip()[:3500] if isinstance(reply, str) else ""
-        if draft and need_sections and not (fields.keys() & DRAFT_SECTIONS):
+        interest = raw.get("interest")
+        interest = interest.strip()[:400] if not draft and isinstance(interest, str) else ""
+        plan = {key: raw[key] for key in ADAPTATION_SCHEMA["properties"]
+                if draft and isinstance(raw.get(key), list)}
+        if draft and not (plan or fields.keys() & DRAFT_SECTIONS):
             failure = GeminiFailure("incomplete", reason="no_draft_sections")
             continue
-        if not fields and not reply:
+        if not plan and not fields and not reply and not interest:
             failure = GeminiFailure("incomplete", reason="no_recognized_fields")
             continue
-        return GeminiContent(reply, fields, reason)
+        return GeminiContent(reply, fields, reason, plan, interest)
     raise failure

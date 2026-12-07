@@ -4,7 +4,8 @@ import { CvDocument, CV_SECTIONS } from "./CvDocument";
 // Panel derecho (60%): borrador de CV controlado por CvAssistant (Gemini + edición manual)
 // Mientras cvReady sea false se muestra un placeholder (el asistente aún recolecta datos).
 export function CvPreviewPanel({
-    cv, professionalProfile, onChangeCv, onChangeProfessionalProfile, onRegenerate, regenerating = false, cvReady = false,
+    cv, professionalProfile, onChangeCv, onChangeProfessionalProfile, onRegenerate, regenerating = false,
+    cvReady = false, draftStatus,
 }) {
     const [editing, setEditing] = useState(false);
     const fields = [["fullName", "Nombre completo"], ["email", "Correo"], ["linkedin", "LinkedIn"], ...CV_SECTIONS];
@@ -14,12 +15,14 @@ export function CvPreviewPanel({
     const handleDownload = () => window.print();
 
     return (
-        <section className="jm-cv-panel" aria-label="Borrador de CV adaptado">
+        <section className="jm-cv-panel" aria-label="Borrador de CV">
             {/* Barra de herramientas superior */}
             <header className="jm-cv-toolbar">
                 <div>
-                    <p className="jm-chat-eyebrow">DOCUMENTO PERSONALIZADO</p>
-                    <h2 className="jm-chat-title">Borrador de CV Adaptado</h2>
+                    <h2 className="jm-chat-title">
+                        {draftStatus === "adapted" ? "CV adaptado a la vacante"
+                            : draftStatus === "basic" ? "Borrador básico de CV" : "Borrador de CV"}
+                    </h2>
                 </div>
                 {cvReady && (
                     <div className="jm-cv-actions">

@@ -7,7 +7,7 @@ import { useCvSession } from "../components/cv/CvSession";
 export function CvAssistant() {
     const {
         cv, cvReady, professionalProfile, editProfessionalProfile, messages, sending, error,
-        retryLocked, input, setInput, send, edit, reset, setOpened,
+        retryLocked, input, setInput, send, edit, reset, setOpened, adaptation, draftStatus, offer, stage,
     } = useCvSession();
     const navigate = useNavigate();
 
@@ -15,17 +15,20 @@ export function CvAssistant() {
         setOpened(true);
     }, [setOpened]);
 
+    const generate = () => send(adaptation.question ? "Omitir preguntas y generar CV." : "Generar CV.", "skip");
+
     return (
         <div className="jm-cv-page">
             <ChatPanel messages={messages} sending={sending} error={error} retryLocked={retryLocked} text={input} onChangeText={setInput}
                 onSend={send} onRetry={() => send()}
+                hasQuestion={Boolean(adaptation.question)} onGenerate={offer && stage === 3 ? generate : undefined}
                 onMinimize={() => navigate("/empleos")}
                 onReset={() => {
                     if (window.confirm("¿Reiniciar la conversación y borrar su borrador?")) reset();
                 }} />
-            <CvPreviewPanel cv={cv} cvReady={cvReady} onChangeCv={edit} regenerating={sending || retryLocked}
+            <CvPreviewPanel cv={cv} cvReady={cvReady} draftStatus={draftStatus} onChangeCv={edit} regenerating={sending || retryLocked}
                 professionalProfile={professionalProfile} onChangeProfessionalProfile={editProfessionalProfile}
-                onRegenerate={() => send("Revisa y mejora el borrador actual usando los datos confirmados y los requisitos que compartí.")} />
+                onRegenerate={() => send("Regenerar el CV para esta vacante.", "regenerate")} />
         </div>
     );
 }

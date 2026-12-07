@@ -69,8 +69,8 @@ class TestApi(unittest.TestCase):
                 ]})
             body = json.loads(request.content)
             state = json.loads(body["contents"][0]["parts"][0]["text"].split("\n", 1)[1])
-            self.assertIn("Prototipo de energía", state["currentCv"]["projects"])
-            self.assertEqual(state["profile"], {"email": "ana@example.test"})
+            self.assertIn("Prototipo de energía", state["confirmedFacts"]["projects"])
+            self.assertEqual(state["confirmedFacts"]["email"], "ana@example.test")
             self.assertIn("No inventes", body["systemInstruction"]["parts"][0]["text"])
             final = state["stage"] == 3
             self.assertIn("flash:generateContent", request.url.path)
@@ -85,6 +85,8 @@ class TestApi(unittest.TestCase):
 
         self.supply_gemini(provider)
         for payload in (chat(), chat(), chat("Requisitos: Python y SQL.", 3)):
+            if payload["stage"] == 3:
+                payload["action"] = "skip"
             response = self.client.post("/api/cv/chat", json=payload)
             self.assertEqual(response.status_code, 200, response.text)
             self.assertEqual(response.json()["cvReady"], payload["stage"] == 3)

@@ -1,7 +1,10 @@
 import { useRef, useEffect } from "react";
 import { CV_MESSAGE_LIMIT } from "../../services/gemini";
 
-export function ChatPanel({ messages, text, onChangeText, onSend, onRetry, sending, error, retryLocked, onMinimize, onReset }) {
+export function ChatPanel({
+    messages, text, onChangeText, onSend, onRetry, onGenerate, hasQuestion,
+    sending, error, retryLocked, onMinimize, onReset,
+}) {
     const messagesRef = useRef(null);
     const messageTooLong = text.trim().length > CV_MESSAGE_LIMIT;
 
@@ -56,6 +59,14 @@ export function ChatPanel({ messages, text, onChangeText, onSend, onRetry, sendi
                 <p className="jm-cv-error" role="status" id="jm-cv-message-limit">
                     El mensaje supera los 40 000 caracteres. Conserva la descripción y los requisitos principales.
                 </p>
+            )}
+
+            {onGenerate && !error && (
+                <div className="jm-chat-inputbar">
+                    <button type="button" className="jm-regen-btn" onClick={onGenerate} disabled={sending || retryLocked}>
+                        {hasQuestion ? "Omitir preguntas y generar CV" : "Generar CV"}
+                    </button>
+                </div>
             )}
 
             {/* Campo de entrada con botón de envío morado */}

@@ -29,6 +29,9 @@ function initialSession(profile) {
         messages: [{ id: 1, sender: "assistant", text }],
         cv: profile,
         professionalProfile: "",
+        confirmedCv: null,
+        adaptation: {},
+        draftStatus: null,
         stage: 1,
         cvReady: false,
         offer: null,
@@ -82,12 +85,12 @@ function Conversation({ children, profile }) {
         }
     }, [retryUntil]);
 
-    const send = async (text) => {
+    const send = async (text, action) => {
         if (active.current || Date.now() < retryUntil) return;
         const message = text?.trim();
         if (text !== undefined && (!message || message.length > CV_MESSAGE_LIMIT)) return;
         const messages = message
-            ? [...current.messages, { id: nextId.current++, sender: "user", text: message }]
+            ? [...current.messages, { id: nextId.current++, sender: "user", text: message, action }]
             : current.messages;
         const lastMessage = messages.at(-1);
         if (lastMessage.sender !== "user") return;
@@ -106,6 +109,9 @@ function Conversation({ children, profile }) {
                 })),
                 currentCv: limitFields(current.cv),
                 profile: limitFields(profile),
+                confirmedCv: current.confirmedCv,
+                adaptation: current.adaptation,
+                action: lastMessage.action,
                 stage: current.stage,
                 cvReady: current.cvReady,
                 offer: current.offer,
@@ -121,7 +127,13 @@ function Conversation({ children, profile }) {
                     }
                 }
                 return {
-                    ...previous, cv, stage: result.stage, cvReady: result.cvReady || previous.cvReady,
+                    ...previous, cv, stage: result.stage, cvReady: result.cvReady,
+                    professionalProfile: typeof result.professionalProfile === "string"
+                        && previous.professionalProfile === current.professionalProfile
+                        ? result.professionalProfile : previous.professionalProfile,
+                    confirmedCv: result.confirmedCv ?? previous.confirmedCv,
+                    adaptation: result.adaptation ?? previous.adaptation,
+                    draftStatus: Object.hasOwn(result, "draftStatus") ? result.draftStatus : previous.draftStatus,
                     offer: Object.hasOwn(result, "offer") ? result.offer : previous.offer,
                     awaitingDescription: result.awaitingDescription ?? previous.awaitingDescription,
                     messages: [...previous.messages, reply],

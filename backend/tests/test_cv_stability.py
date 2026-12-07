@@ -4,7 +4,7 @@ import json
 import os
 import unittest
 from contextlib import asynccontextmanager, redirect_stdout
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import httpx
 from fastapi.testclient import TestClient
@@ -62,18 +62,21 @@ class TestCvStability(unittest.TestCase):
         self.offer = None
         self.awaiting = False
         self.ready = False
+        self.confirmed = None
+        self.adaptation = {}
 
     def transport(self, name, handler):
         client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
         self.enterContext(patch.object(app.state, name, client))
         self.addCleanup(self.client.portal.call, client.aclose)
 
-    def send(self, text=None):
+    def send(self, text=None, *, skip=False):
         if text is not None:
             self.messages.append({"sender": "user", "text": text})
         response = self.client.post("/api/cv/chat", json={
             "messages": self.messages[-12:], "profile": PROFILE, "currentCv": self.cv,
             "stage": self.stage, "offer": self.offer, "awaitingDescription": self.awaiting, "cvReady": self.ready,
+            "confirmedCv": self.confirmed, "adaptation": self.adaptation, "action": "skip" if skip else None,
         })
         body = response.json()
         if "offer" in body:
@@ -83,11 +86,13 @@ class TestCvStability(unittest.TestCase):
         if response.is_success:
             self.stage = body["stage"]
             self.cv.update(body.get("cv", {}))
-            self.ready = self.ready or body.get("cvReady", False)
+            self.ready = body["cvReady"]
+            self.confirmed = body.get("confirmedCv") or self.confirmed
+            self.adaptation = body.get("adaptation") or self.adaptation
             self.messages.append({"sender": "assistant", "text": body["reply"]})
         return response
 
-    def test_confirmation_cached_computrabajo_generates_without_extra_question(self):
+    def test_confirmation_cached_computrabajo_allows_skipping_questions(self):
         calls = []
 
         def gemini(request):
@@ -96,8 +101,8 @@ class TestCvStability(unittest.TestCase):
             calls.append(request.url.path)
             body, state = payload(request)
             self.assertEqual(state["offer"]["description"], REQUIREMENTS)
-            self.assertEqual(state["currentCv"]["projects"], PROFILE["projects"])
-            self.assertEqual(state["currentCv"]["skills"], "Java, SQL")
+            self.assertEqual(state["confirmedFacts"]["projects"], PROFILE["projects"])
+            self.assertEqual(state["confirmedFacts"]["skills"], "Java, SQL")
             self.assertNotIn(CT_URL, body["contents"][-1]["parts"][-1]["text"])
             self.assertNotIn("stage", body["generationConfig"]["responseSchema"]["properties"])
             return httpx.Response(200, json={"candidates": [{
@@ -123,10 +128,16 @@ class TestCvStability(unittest.TestCase):
         self.assertIn("enlace", response.json()["reply"])
         self.assertEqual(self.stage, 3)
         self.assertEqual(calls, [])
-        self.assertTrue(self.send("Aquí está el enlace: " + CT_URL + ".").json()["cvReady"])
+        question = self.send("Aquí está el enlace: " + CT_URL + ".").json()
+        self.assertFalse(question["cvReady"])
+        self.assertEqual(question["adaptation"]["question"], "interest")
+        self.assertEqual(calls, [])
+        partial = self.send("Omitir.", skip=True).json()
+        self.assertTrue(partial["cvReady"])
+        self.assertEqual(partial["draftStatus"], "basic")
         self.assertEqual(self.stage, 4)
         self.assertEqual(self.offer["source"], "Computrabajo")
-        self.assertIn("catálogo en Java", self.cv["projects"])
+        self.assertEqual(self.cv["projects"], PROFILE["projects"])
         self.assertEqual(self.cv["email"], PROFILE["email"])
 
     def test_offer_with_missing_identity_asks_only_what_is_missing(self):
@@ -138,12 +149,14 @@ class TestCvStability(unittest.TestCase):
                 return model_catalog("gemini-3.5-flash")
             body, state = payload(request)
             self.assertEqual(body["generationConfig"]["thinkingConfig"], {"thinkingLevel": "LOW"})
-            self.assertEqual(state["currentCv"]["projects"], PROFILE["projects"])
+            self.assertEqual(state["confirmedFacts"]["projects"], PROFILE["projects"])
             self.assertEqual(state["offer"]["source"], "manual")
             last = body["contents"][-1]["parts"][-1]["text"]
+            if state["confirmedFacts"]["fullName"] == "Ana Ejemplo":
+                return candidate("", cv={"skills": "Java, SQL"})
             if "Ana Ejemplo" not in last:
                 return candidate("¿Qué nombre quieres que figure en el CV?", stage=4, ready=True, cv={})
-            return candidate("", stage=1, ready=False, cv={"full_name": "Ana Ejemplo", "projects": ["Catálogo en Java"]})
+            return candidate("", stage=1, ready=False, cv={"full_name": "Ana Ejemplo"})
 
         self.transport("gemini_http", gemini)
         self.awaiting = True
@@ -152,8 +165,90 @@ class TestCvStability(unittest.TestCase):
         self.assertFalse(first.json()["cvReady"])
         self.assertEqual(self.stage, 2)
         self.assertIn("nombre", first.json()["reply"])
-        self.assertTrue(self.send("Ana Ejemplo.").json()["cvReady"])
+        self.assertFalse(self.send("Ana Ejemplo.").json()["cvReady"])
+        self.assertTrue(self.send("Omitir.", skip=True).json()["cvReady"])
         self.assertEqual(self.stage, 4)
+
+    def test_same_profile_adapts_to_software_and_data_using_original_facts(self):
+        software = cv_offers.Vacancy(
+            source="Computrabajo", title="Prácticas de desarrollo de software",
+            description="Funciones: mantener el portal de matrícula. Requisitos: Java, Git y Docker.",
+        )
+        data = cv_offers.Vacancy(
+            source="LinkedIn", title="Prácticas de análisis de datos",
+            description="Funciones: crear tableros de retención. Requisitos: Power BI, Excel avanzado y R.",
+        )
+        lookup = self.enterContext(patch.object(app.state.cv_offers, "resolve", AsyncMock(side_effect=[
+            cv_offers.Lookup(software, "search_cache"),
+            cv_offers.Lookup(data, "search_cache"),
+        ])))
+        original_projects = "Portal de matrícula\nTablero de retención — Visualicé asistencia con Power BI"
+        self.cv.update(projects=original_projects, skills="Power BI, Java, Excel, Git")
+        calls = []
+
+        def gemini(request):
+            if request.method == "GET":
+                return model_catalog("gemini-3.5-flash")
+            _, state = payload(request)
+            calls.append(state)
+            self.assertEqual(state["skillEntries"], {"H1": "Power BI", "H2": "Java", "H3": "Excel", "H4": "Git"})
+            self.assertEqual(state["confirmedInterest"], "Crear herramientas para mejorar servicios universitarios")
+            match state["offer"]["source"]:
+                case "Computrabajo":
+                    plan = {
+                        "criteria": [
+                            {"kind": "requirement", "quote": "Java"},
+                            {"kind": "function", "quote": "mantener el portal de matrícula",
+                             "evidence": "Implementé el acceso con Java", "projectIds": ["P1", "P2", "P99"]},
+                            {"kind": "requirement", "quote": "Git"},
+                            {"kind": "requirement", "quote": "Docker"},
+                        ],
+                        "skillGroups": [{"label": "Desarrollo", "skillIds": ["H2", "H4", "H99"]}],
+                    }
+                case "LinkedIn":
+                    self.assertEqual(state["projectEntries"]["P2"], original_projects.splitlines()[1])
+                    plan = {
+                        "criteria": [
+                            {"kind": "requirement", "quote": "Power BI", "projectIds": ["P2"]},
+                            {"kind": "function", "quote": "crear tableros de retención",
+                             "evidence": "Visualicé asistencia con Power BI", "projectIds": ["P2"]},
+                            {"kind": "requirement", "quote": "Excel avanzado"},
+                            {"kind": "requirement", "quote": "R"},
+                            {"kind": "requirement", "quote": "Git"},
+                        ],
+                        "skillGroups": [{"label": "Análisis y visualización", "skillIds": ["H3", "H1"]}],
+                    }
+            return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": json.dumps(plan)}]}}]})
+
+        self.transport("gemini_http", gemini)
+        self.send("Confirmo.")
+        first = self.send(CT_URL).json()
+        self.assertIn("desarrollo de software", first["reply"])
+        self.assertEqual(first["adaptation"]["question"], "interest")
+        second = self.send("Crear herramientas para mejorar servicios universitarios").json()
+        self.assertEqual(second["adaptation"]["question"], "project")
+        self.assertIn("Portal de matrícula", second["reply"])
+        self.assertEqual(calls, [])
+        first_draft = self.send("Implementé el acceso con Java").json()
+        self.assertEqual(first_draft["draftStatus"], "adapted")
+        self.assertEqual(first_draft["cv"]["projects"], "Portal de matrícula — Implementé el acceso con Java")
+        self.assertTrue(first_draft["cv"]["skills"].startswith("Desarrollo: Java, Git"))
+        self.assertIn("Docker", first_draft["reply"])
+        self.assertNotIn("Docker", first_draft["professionalProfile"])
+        self.assertIn("mejorar servicios universitarios", first_draft["professionalProfile"])
+
+        self.cv.update(skills="Kubernetes", projects="Reto editado para otro contexto")
+        second_draft = self.send(LI_URL).json()
+        self.assertEqual(second_draft["draftStatus"], "adapted")
+        self.assertEqual(second_draft["cv"]["projects"], original_projects.splitlines()[1])
+        self.assertTrue(second_draft["cv"]["skills"].startswith("Análisis y visualización: Power BI, Excel"))
+        self.assertIn("«Excel avanzado», «R»", second_draft["reply"])
+        self.assertNotIn("Docker", second_draft["reply"])
+        self.assertNotIn("Kubernetes", second_draft["cv"]["skills"])
+        self.assertIn("análisis de datos", second_draft["professionalProfile"])
+        self.assertNotEqual(first_draft["professionalProfile"], second_draft["professionalProfile"])
+        self.assertEqual(lookup.await_count, 2)
+        self.assertEqual(len(calls), 2)
 
     def test_profile_correction_is_retained_and_honored_with_linkedin_offer(self):
         downloads = []
@@ -174,15 +269,15 @@ class TestCvStability(unittest.TestCase):
             if not state.get("offer"):
                 self.assertIn("Ana García", body["contents"][-1]["parts"][-1]["text"])
                 return candidate("Actualicé tu nombre. Comparte el enlace.", stage=3, ready=False, cv={"fullName": "Ana García"})
-            self.assertEqual(state["currentCv"]["fullName"], "Ana García")
-            self.assertNotIn("fullName", state["profile"])
+            self.assertEqual(state["confirmedFacts"]["fullName"], "Ana García")
             self.assertEqual(state["offer"]["source"], "LinkedIn")
             return candidate("Tu CV está listo.")
 
         self.transport("gemini_http", gemini)
         self.transport("cv_offer_http", portal)
         self.assertEqual(self.send("Mi nombre correcto es Ana García.").status_code, 200)
-        self.assertTrue(self.send(LI_URL + "?trk=example").json()["cvReady"])
+        self.assertFalse(self.send(LI_URL + "?trk=example").json()["cvReady"])
+        self.assertTrue(self.send("Omitir.", skip=True).json()["cvReady"])
         self.assertTrue(self.send(LI_URL).json()["cvReady"])
         self.assertEqual(len(downloads), 2)
         self.assertTrue(all("trk=" not in url for url in downloads))
@@ -198,7 +293,7 @@ class TestCvStability(unittest.TestCase):
             self.assertEqual(offer["source"], "manual")
             self.assertIn("Dominio de Java y SQL", offer["description"])
             self.assertLessEqual(len(offer["description"]), 12000)
-            self.assertIn("descripción manual", body["contents"][-1]["parts"][-1]["text"])
+            self.assertNotIn("Información adicional.", body["contents"][-1]["parts"][-1]["text"])
             attempts.append(state)
             if len(attempts) <= 2:
                 return httpx.Response(503)
@@ -211,12 +306,13 @@ class TestCvStability(unittest.TestCase):
         self.assertTrue(fallback.json()["awaitingDescription"])
         self.assertEqual(attempts, [])
         text = "Descripción de la vacante\n" + "Información adicional. " * 650 + "\nRequisitos: Dominio de Java y SQL.\n" + "Detalles. " * 650
-        failed = self.send(text)
+        self.assertEqual(self.send(text).json()["adaptation"]["question"], "interest")
+        failed = self.send("Omitir.", skip=True)
         self.assertEqual(failed.status_code, 502)
         self.assertIn("temporal", failed.json()["detail"])
         self.assertEqual(self.offer["source"], "manual")
         self.assertEqual(len(attempts), 2)
-        self.assertTrue(self.send().json()["cvReady"])
+        self.assertTrue(self.send(skip=True).json()["cvReady"])
         self.assertEqual(attempts[-1]["offer"], attempts[0]["offer"])
         self.assertEqual(sum(message["text"] == text for message in self.messages), 1)
 
@@ -260,10 +356,10 @@ class TestCvStability(unittest.TestCase):
 
         self.transport("gemini_http", gemini)
         self.send("Confirmo.")
-        first = self.send("Requisitos: Java y SQL para desarrollar aplicaciones.")
+        first = self.send("Requisitos: Java y SQL para desarrollar aplicaciones.", skip=True)
         self.assertEqual(first.status_code, 504)
         self.assertFalse(self.ready)
-        self.assertTrue(self.send().json()["cvReady"])
+        self.assertTrue(self.send(skip=True).json()["cvReady"])
         self.assertEqual(len(attempts), 4)
         self.assertGreater(draft_tokens[-1], draft_tokens[-2])
         self.assertEqual(sum(message["sender"] == "user" for message in self.messages), 2)
@@ -321,9 +417,10 @@ class TestCvStability(unittest.TestCase):
         self.transport("gemini_http", gemini)
         self.send("Confirmo.")
         with self.assertLogs("uvicorn.error", level="INFO") as logs:
-            response = self.send("Requisitos: Java y SQL para desarrollar el catálogo.")
+            response = self.send("Requisitos: Java y SQL para desarrollar el catálogo.", skip=True)
         self.assertTrue(response.json()["cvReady"])
         self.assertEqual(response.json()["stage"], 4)
+        self.assertEqual(response.json()["draftStatus"], "basic")
         self.assertEqual(response.json()["cv"]["skills"], "Java, SQL")
         output = "\n".join(logs.output)
         for field in ("reason=provider_read_timeout", "finishReason=MAX_TOKENS", "thoughts_tokens=16200", "output_tokens=91"):
@@ -350,7 +447,7 @@ class TestCvStability(unittest.TestCase):
         self.transport("gemini_http", gemini)
         self.send("Confirmo.")
         with self.assertLogs("uvicorn.error", level="INFO") as logs:
-            response = self.send("Requisitos: Java y SQL para desarrollar el catálogo.")
+            response = self.send("Requisitos: Java y SQL para desarrollar el catálogo.", skip=True)
         self.assertEqual(response.status_code, 502)
         self.assertFalse(self.ready)
         self.assertEqual(response.json()["diagnostic"]["reason"], "truncated_json")
@@ -403,10 +500,10 @@ class TestCvSmoke(unittest.TestCase):
                 return model_catalog("gemini-3.5-flash")
             _, state = payload(request)
             self.assertEqual(state["offer"]["source"], "manual")
-            self.assertEqual(state["currentCv"], cv_smoke.PROFILE)
+            self.assertEqual(state["confirmedFacts"], cv_smoke.PROFILE)
             return httpx.Response(200, json={"candidates": [{
                 "finishReason": "STOP", "content": {"parts": [{
-                    "text": '{"projects":"Catálogo de un prototipo académico desarrollado en Java", "skills":"Java y SQL"}',
+                    "text": '{"criteria":[{"quote":"Java","kind":"requirement","projectIds":["P1"]}]}',
                 }]},
             }]})
 

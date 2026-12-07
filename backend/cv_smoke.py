@@ -16,7 +16,7 @@ PROFILE = {
     "email": "maria@example.test",
     "education": "Estudiante de Ingeniería de Sistemas",
     "projects": "Desarrolló el catálogo de un prototipo académico de ferretería en Java",
-    "skills": "Java y SQL",
+    "skills": "Java, SQL",
 }
 VACANCY = (
     "Vacante ficticia de prácticas de desarrollo. Requisitos: Java y SQL. "
@@ -36,6 +36,7 @@ async def run() -> int:
                 "currentCv": PROFILE,
                 "stage": 3,
                 "awaitingDescription": True,
+                "action": "skip",
             })
     result = response.json()
     if not response.is_success:
@@ -48,6 +49,9 @@ async def run() -> int:
     fields = DRAFT_SECTIONS.intersection(result.get("cv", {}))
     if result.get("stage") != 4 or not result.get("cvReady") or not fields:
         print("La petición respondió, pero no produjo un CV estructurado listo para editar.")
+        return 1
+    if result.get("draftStatus") != "adapted" or not result.get("professionalProfile"):
+        print("Se obtuvo un borrador básico. La respuesta no aportó coincidencias suficientes para adaptarlo.")
         return 1
     print("CV estructurado generado correctamente. Secciones devueltas: " + ", ".join(sorted(fields)))
     return 0
