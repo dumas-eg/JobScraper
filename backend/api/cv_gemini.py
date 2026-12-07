@@ -12,6 +12,7 @@ import httpx
 from backend.scraper import retry_after_seconds
 
 API_URL = "https://generativelanguage.googleapis.com/v1beta"
+PREFERRED_CV_MODEL = "gemini-3.5-flash-lite"
 logger = logging.getLogger("uvicorn.error")
 STABLE_FLASH = re.compile(r"^gemini-(\d+(?:\.\d+)?)-flash(-lite)?$")
 MODEL_ID = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9.-]{0,99}$")
@@ -158,7 +159,7 @@ class GeminiModels:
                 return configured
             raise GeminiFailure("model", reason="configured_model_unavailable")
 
-        model = self.preferred(stale)
+        model = self.preferred(stale, final=final)
         if not model:
             raise GeminiFailure("model", reason="no_compatible_model")
         return model
@@ -168,7 +169,9 @@ class GeminiModels:
         setting = "GEMINI_CV_MODEL" if final else "GEMINI_CHAT_MODEL"
         return os.getenv(setting, "").strip().removeprefix("models/")
 
-    def preferred(self, exclude: str = "") -> str:
+    def preferred(self, exclude: str = "", *, final: bool = False) -> str:
+        if final and PREFERRED_CV_MODEL != exclude and PREFERRED_CV_MODEL in self.catalog:
+            return PREFERRED_CV_MODEL
         stable = [(model, STABLE_FLASH.fullmatch(model)) for model in self.catalog if model != exclude]
         ranked = [(model, match) for model, match in stable if match]
         if not ranked:
@@ -238,7 +241,7 @@ class GeminiModels:
                 structured = metrics["finishReason"] == "MAX_TOKENS"
             elif failure.kind in {"connection", "temporary", "timeout", "incomplete"}:
                 if model and not self.configured_model(final):
-                    model = self.preferred(model) or model
+                    model = self.preferred(model, final=final) or model
                 await asyncio.sleep(RETRY_PAUSE)
             else:
                 raise failure

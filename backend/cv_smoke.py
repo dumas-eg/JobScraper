@@ -50,9 +50,11 @@ async def run() -> int:
                     return 1
                 cv = result.get("cv", {})
                 first_project = cv.get("projects", "").partition("\n")[0]
+                first_group = cv.get("skills", "").partition("\n")[0]
+                first_skill = first_group.partition(": ")[2].partition(", ")[0]
                 fields = DRAFT_SECTIONS.intersection(cv)
                 if (result.get("draftStatus") != "adapted" or not cv.get("about") or not fields
-                        or not first_project.startswith(project + " — ") or skill not in cv.get("skills", "")):
+                        or not first_project.startswith(project + " — ") or first_skill != skill):
                     print(f"{role} · Revisa la adaptación. El borrador no priorizó todos los datos esperados.")
                     return 1
                 print(f"{role} · CV adaptado con el proyecto y la habilidad esperados.")

@@ -34,7 +34,7 @@ El frontend utiliza `/api` en el mismo origen. Vite reenvía estas solicitudes a
    ```
 
 2. Si antes usabas `VITE_GEMINI_API_KEY`, elimina la variable del entorno de Vite (por ejemplo, `frontend/.env` o `frontend/.env.local`) y coloca su valor exclusivamente en `GEMINI_API_KEY` de `backend/.env`. Si ya compilaste o distribuiste un frontend con esa clave, revócala y genera una nueva en Google AI Studio.
-3. Deja `GEMINI_CHAT_MODEL` y `GEMINI_CV_MODEL` vacíos para que el backend seleccione un Gemini Flash estable del catálogo disponible para tu clave. Si el catálogo solo ofrece Flash-Lite estable, el asistente lo utiliza como respaldo. Si defines un modelo explícito, el backend comprueba que figure en el catálogo y admita `generateContent`. En Gemini 3 Flash el asistente solicita un nivel de razonamiento bajo para dejar margen al texto del CV. El presupuesto de salida se ajusta al máximo declarado por el modelo. Si Gemini rechaza las opciones de formato o razonamiento, el segundo intento usa una configuración más simple.
+3. Con `GEMINI_CV_MODEL` vacío, la adaptación del CV prefiere `gemini-3.5-flash-lite` cuando está en el catálogo y usa otro Flash estable si hace falta. Con `GEMINI_CHAT_MODEL` vacío, el backend selecciona un Flash estable del catálogo para la conversación. Si defines un modelo explícito, el backend comprueba que figure en el catálogo y admita `generateContent`. En Gemini 3 Flash el asistente solicita un nivel de razonamiento bajo para dejar margen al texto del CV. El presupuesto de salida se ajusta al máximo declarado por el modelo. Si Gemini rechaza las opciones de formato o razonamiento, el segundo intento usa una configuración más simple.
 4. Reinicia FastAPI y Vite después de migrar la configuración. Durante la conversación, Gemini recibe los datos y mensajes pertinentes. Para analizar la vacante usa los hechos confirmados, independientemente del CV editado. La clave se usa en el servidor y los archivos locales de entorno se excluyen de Git.
 
 En **Mi perfil** puedes guardar un teléfono, un enlace de LinkedIn y una descripción en **Acerca de mí**. En el asistente, revisa los datos y escribe **CONFIRMO** o pulsa **Confirmar**. Copia un enlace directo de Computrabajo o LinkedIn desde Empleos y pégalo en el chat. JobMatch reutiliza la oferta de la caché cuando está disponible. Si el portal no aporta información suficiente, pega la descripción o los requisitos en un mensaje de hasta 40 000 caracteres.
@@ -48,7 +48,7 @@ Al minimizar puedes volver con el botón flotante. La conversación y el borrado
 Desde la raíz del repositorio en PowerShell, con `GEMINI_API_KEY` ya configurada en `backend/.env`:
 
 ```powershell
-.\backend\.venv\Scripts\python.exe -m backend.cv_smoke --model gemini-3.5-flash
+.\backend\.venv\Scripts\python.exe -m backend.cv_smoke --model gemini-3.5-flash-lite
 ```
 
 Puedes omitir `--model` para usar la configuración habitual del backend. La prueba envía el mismo perfil ficticio a dos vacantes, una de desarrollo Full Stack y otra de análisis de datos. Comprueba el proyecto priorizado, las habilidades esperadas y las diferencias en **Acerca de mí**. Funciona sin iniciar la aplicación ni consultar portales. Puede consumir cuota de Gemini. Los diagnósticos muestran el modelo, `finishReason`, el uso de tokens y el motivo de validación de cada intento. La clave y los datos personales quedan fuera de los diagnósticos.

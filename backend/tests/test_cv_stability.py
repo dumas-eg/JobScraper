@@ -112,8 +112,8 @@ class TestCvStability(unittest.TestCase):
                 return catalog("gemini-3.5-flash")
             body, state = provider_input(request)
             calls.append(state)
-            self.assertEqual(state["projects"], {"P1": PROFILE["projects"].splitlines()[0],
-                                                  "P2": PROFILE["projects"].splitlines()[1]})
+            self.assertEqual(state["projects"], PROFILE["projects"].splitlines())
+            self.assertEqual(state["skills"], PROFILE["skills"].split(", "))
             for key in ("fullName", "email", "phone", "linkedin"):
                 self.assertNotIn(PROFILE[key], body["contents"][0]["parts"][0]["text"])
             self.assertEqual(state["profile"]["about"], PROFILE["about"])
@@ -257,6 +257,54 @@ class TestCvStability(unittest.TestCase):
         self.assertNotIn("private transport diagnostic", "\n".join(logs.output))
         self.assertNotIn(PROFILE["email"], "\n".join(logs.output))
         self.assertNotIn(note, "\n".join(logs.output))
+
+    def test_partial_named_plan_prioritizes_confirmed_requirements(self):
+        requests = []
+
+        def provider(request):
+            if request.method == "GET":
+                return catalog("gemini-3.5-flash", "gemini-3.5-flash-lite")
+            requests.append(request.url.path)
+            return envelope({
+                "about": "Estudio Ingeniería de Sistemas. Me interesa analizar el uso de los servicios y aplicar mi práctica de visualización a la preparación de indicadores.",
+                "projects": ["dashboard empresarial — Visualicé los datos de demanda con Power BI.",
+                             "Dashboard empresarial alternativo — Diseñé un sistema de indicadores."],
+            })
+
+        self.transport("gemini_http", provider)
+        self.manual_offer("Descripción de la oferta: preparar indicadores. Requisitos: Power BI, Excel y SQL.")
+        result = self.send("GENERAR CV").json()
+        self.assertEqual(result["draftStatus"], "adapted")
+        self.assertEqual(result["cv"]["projects"], "Dashboard empresarial — Visualicé los datos de demanda con Power BI.")
+        self.assertTrue(result["cv"]["skills"].startswith("Análisis y visualización: Power BI, Excel\nBases de datos: SQL"))
+        self.assertEqual(requests, ["/v1beta/models/gemini-3.5-flash-lite:generateContent"])
+
+    def test_temporary_provider_error_keeps_vacancy_and_message_for_retry(self):
+        attempts = []
+
+        def provider(request):
+            if request.method == "GET":
+                return catalog("gemini-3.5-flash-lite")
+            _, context = provider_input(request)
+            attempts.append(context)
+            if len(attempts) < 3:
+                return httpx.Response(503)
+            return envelope(adaptation_plan())
+
+        self.transport("gemini_http", provider)
+        self.manual_offer()
+        previous_state = self.state.copy()
+        note = "Preparé el formulario de reserva."
+        failed = self.send(note)
+        self.assertEqual(failed.status_code, 502)
+        self.assertEqual(failed.json()["diagnostic"]["reason"], "temporary")
+        self.assertEqual(self.state, previous_state)
+        recovered = self.send().json()
+        self.assertEqual(recovered["draftStatus"], "adapted")
+        self.assertEqual(recovered["offer"], previous_state["offer"])
+        self.assertEqual(recovered["adaptationNote"], note)
+        self.assertEqual(self.messages.count({"sender": "user", "text": note}), 1)
+        self.assertEqual(attempts, [attempts[0]] * 3)
 
     def test_invalid_output_leaves_basic_draft_and_schema_fallback(self):
         attempts = []

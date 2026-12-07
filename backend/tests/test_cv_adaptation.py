@@ -48,6 +48,42 @@ class TestAdaptation(unittest.TestCase):
         self.assertEqual(result.fields["projects"],
                          "Sistema de reservas — Proyecto académico orientado a la gestión de reservas.")
 
+    def test_named_references_only_match_confirmed_unambiguous_entries(self):
+        facts = {
+            "skills": "Java, JavaScript, SQL",
+            "projects": "Guía de aulas — Preparé notas\nGuia de aulas — Revisé fotos\nPortal de becas",
+        }
+        plan = {
+            "about": "Me interesa postular para mantener sitios informativos y aplicar mis conocimientos en desarrollo web.",
+            "projects": [{"name": "guía de aulas", "description": "Preparé información sobre el campus."},
+                         {"name": "portal de becas", "description": "Portal de información sobre becas."}],
+            "skills": [{"label": "Web", "names": ["javascript", "SQL avanzado"]}],
+        }
+        draft = build_draft(facts, plan, "", "Requisitos: JavaScript y NoSQL. Beneficios: capacitación en Java.")
+        self.assertEqual(draft.fields["projects"], "Portal de becas — Portal de información sobre becas.")
+        self.assertTrue(draft.fields["skills"].startswith("Web: JavaScript\n"))
+        self.assertIn("Destaqué JavaScript y el proyecto «Portal de becas»", draft.reply)
+
+    def test_title_and_skills_do_not_establish_personal_experience(self):
+        facts = {"skills": "React", "projects": "Portal de becas"}
+        confirmed = "Me interesa crear servicios de información y aplicar mis conocimientos de React para mejorar su acceso."
+        plan = {
+            "about": confirmed + " Cuento con experiencia en React para el mantenimiento de aplicaciones web.",
+            "projects": ["Portal de becas — Desarrollé un sistema para tramitar solicitudes."],
+        }
+        draft = build_draft(facts, plan, "Me interesa el desarrollo web.", "Requisitos: React.")
+        self.assertEqual(draft.fields["about"], confirmed)
+        self.assertEqual(draft.fields["projects"], "Portal de becas")
+
+    def test_unmodified_secondary_project_needs_evidence_of_relevance(self):
+        facts = {"skills": "React, Power BI",
+                 "projects": "Plataforma de reservas de aulas\nDashboard empresarial — Visualicé datos en Power BI"}
+        plan = {"projects": ["Plataforma de reservas de aulas — Plataforma para gestionar las reservas de aulas.",
+                             "Dashboard empresarial — Visualicé datos en Power BI"]}
+        draft = build_draft(facts, plan, "", "Requisitos: React. Funciones: mantener aplicaciones web.")
+        self.assertEqual(draft.fields["projects"], plan["projects"][0])
+        self.assertEqual(draft.status, "adapted")
+
     def test_incomplete_profile_can_produce_an_editable_basic_draft(self):
         facts = {"fullName": "Sara Ejemplo", "education": "Historia"}
         for plan in ({}, {"skills": [{"label": "Herramientas", "ids": ["H1"]}], "focus": ["H1"]}):

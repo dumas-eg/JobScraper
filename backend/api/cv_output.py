@@ -34,13 +34,7 @@ TEXT_LIST = {"type": "ARRAY", "items": TEXT}
 INTAKE_SCHEMA = {"type": "OBJECT", "properties": {"reply": TEXT, "cv": SECTION_SCHEMA}}
 ADAPTATION_SCHEMA = {"type": "OBJECT", "properties": {
     "about": TEXT,
-    "projects": {"type": "ARRAY", "items": {"type": "OBJECT", "properties": {
-        "id": TEXT, "description": TEXT,
-    }}},
-    "skills": {"type": "ARRAY", "items": {"type": "OBJECT", "properties": {
-        "label": TEXT, "ids": TEXT_LIST,
-    }}},
-    "focus": TEXT_LIST,
+    "projects": TEXT_LIST,
 }}
 
 
@@ -131,10 +125,13 @@ def read_content(data: object, *, draft: bool) -> GeminiContent:
                     fields[field] = formatted[:FIELD_LIMITS[field]]
         reply = raw.get("reply")
         reply = reply.strip()[:3500] if isinstance(reply, str) else ""
-        plan = {key: raw[key] for key in ADAPTATION_SCHEMA["properties"]
-                if draft and isinstance(raw.get(key), list)}
-        if draft and isinstance(raw.get("about"), str) and raw["about"].strip():
-            plan["about"] = raw["about"]
+        plan = {}
+        if draft:
+            values = {**section_values, **raw}
+            plan = {key: values[key] for key in ("projects", "skills", "focus")
+                    if isinstance(values.get(key), list)}
+            if isinstance(values.get("about"), str) and values["about"].strip():
+                plan["about"] = values["about"]
         if draft and not (plan or fields.keys() & DRAFT_SECTIONS):
             failure = GeminiFailure("incomplete", reason="no_draft_sections")
             continue
