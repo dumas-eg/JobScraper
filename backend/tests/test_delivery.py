@@ -22,7 +22,7 @@ def job(job_id, source="Computrabajo"):
     }
 
 
-def chat(text="Quiero preparar mi CV.", stage=2):
+def chat(text="Quiero corregir mi formación.", stage=1):
     return {
         "messages": [{"sender": "user", "text": text}],
         "currentCv": {"fullName": "Ana Ejemplo", "projects": "Prototipo de energía", "skills": "Python"},
@@ -43,10 +43,10 @@ class TestApi(unittest.TestCase):
         self.assertEqual(self.client.get("/health").status_code, 200)
         self.assertEqual(self.client.get("/api/jobs/saved").status_code, 503)
         self.assertEqual(self.client.post("/api/cv/chat", json=chat()).status_code, 503)
-        result = self.client.post("/api/cv/chat", json=chat("https://example.test/vacante", 3))
+        result = self.client.post("/api/cv/chat", json=chat("https://example.test/vacante", 2))
         self.assertEqual(result.status_code, 200)
         self.assertFalse(result.json()["cvReady"])
-        self.assertIn("Computrabajo o LinkedIn", result.json()["reply"])
+        self.assertIn("requisitos de la vacante", result.json()["reply"])
         self.assertTrue(result.json()["awaitingDescription"])
 
     def supply_gemini(self, handler):
@@ -68,11 +68,10 @@ class TestApi(unittest.TestCase):
                     for name in ("gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-audio-preview")
                 ]})
             body = json.loads(request.content)
-            state = json.loads(body["contents"][0]["parts"][0]["text"].split("\n", 1)[1])
-            self.assertIn("Prototipo de energía", state["confirmedFacts"]["projects"])
-            self.assertEqual(state["confirmedFacts"]["email"], "ana@example.test")
-            self.assertIn("No inventes", body["systemInstruction"]["parts"][0]["text"])
-            final = state["stage"] == 3
+            state = json.loads(body["contents"][0]["parts"][0]["text"])
+            final = "offer" in state
+            self.assertIn("Prototipo de energía", str(state["projects"] if final else state["profile"]["projects"]))
+            self.assertNotIn("ana@example.test", json.dumps(state))
             self.assertIn("flash:generateContent", request.url.path)
             self.assertNotIn("thinkingConfig", body["generationConfig"])
             self.assertEqual(body["generationConfig"]["responseMimeType"], "application/json")
@@ -84,12 +83,12 @@ class TestApi(unittest.TestCase):
             return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": json.dumps(answer)}]}}]})
 
         self.supply_gemini(provider)
-        for payload in (chat(), chat(), chat("Requisitos: Python y SQL.", 3)):
-            if payload["stage"] == 3:
+        for payload in (chat(), chat(), chat("Requisitos: Python y SQL.", 2)):
+            if payload["stage"] == 2:
                 payload["action"] = "skip"
             response = self.client.post("/api/cv/chat", json=payload)
             self.assertEqual(response.status_code, 200, response.text)
-            self.assertEqual(response.json()["cvReady"], payload["stage"] == 3)
+            self.assertEqual(response.json()["cvReady"], payload["stage"] == 2)
         self.assertEqual(calls.count("/v1beta/models"), 1)
 
     def test_gemini_quota_reported_without_leaking_provider_error(self):

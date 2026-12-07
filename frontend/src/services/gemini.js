@@ -13,10 +13,6 @@ export async function sendCvChatMessage(conversation, signal) {
             error.code === "ECONNABORTED"
                 ? "El servidor tardó demasiado. Puedes reintentar sin perder la conversación."
                 : "No se pudo obtener respuesta del asistente. Revisa la conexión y vuelve a intentar.");
-        if (error.response?.data && Object.hasOwn(error.response.data, "offer")) {
-            failure.offer = error.response.data.offer;
-            failure.awaitingDescription = error.response.data.awaitingDescription;
-        }
         if (error.response?.status === 429) {
             const seconds = Number(error.response.headers?.["retry-after"]);
             failure.retryAfter = Number.isFinite(seconds) && seconds > 0 ? seconds : 20;

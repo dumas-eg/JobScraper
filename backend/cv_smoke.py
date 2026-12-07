@@ -14,13 +14,17 @@ from backend.api.main import app, lifespan
 PROFILE = {
     "fullName": "María Ejemplo",
     "email": "maria@example.test",
+    "academicTitle": "Ingeniería de Sistemas",
     "education": "Estudiante de Ingeniería de Sistemas",
-    "projects": "Desarrolló el catálogo de un prototipo académico de ferretería en Java",
-    "skills": "Java, SQL",
+    "about": "Me interesa crear software para servicios estudiantiles y analizar el uso de esos servicios.",
+    "projects": "Plataforma de reservas de aulas\nDashboard empresarial — Visualicé datos de demanda en Power BI",
+    "skills": "React, Java, SQL, Power BI, Excel",
 }
-VACANCY = (
-    "Vacante ficticia de prácticas de desarrollo. Requisitos: Java y SQL. "
-    "Funciones: implementar catálogos, mantener consultas SQL y documentar cambios."
+VACANCIES = (
+    ("Full Stack", "Descripción de la oferta: prácticas Full Stack para mantener aplicaciones web "
+     "de servicios estudiantiles. Requisitos: React, Java y SQL.", "Plataforma de reservas de aulas", "React"),
+    ("Análisis de datos", "Descripción de la oferta: prácticas de análisis de datos para sintetizar "
+     "indicadores de demanda y comunicar hallazgos. Requisitos: Power BI, Excel y SQL.", "Dashboard empresarial", "Power BI"),
 )
 
 
@@ -28,32 +32,34 @@ async def run() -> int:
     if not os.getenv("GEMINI_API_KEY", "").strip():
         print("Configura GEMINI_API_KEY en backend/.env y vuelve a ejecutar la prueba.")
         return 1
+    drafts = []
     async with lifespan(app):
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://jobmatch.local") as client:
-            response = await client.post("/api/cv/chat", json={
-                "messages": [{"sender": "user", "text": VACANCY}],
-                "profile": PROFILE,
-                "currentCv": PROFILE,
-                "stage": 3,
-                "awaitingDescription": True,
-                "action": "skip",
-            })
-    result = response.json()
-    if not response.is_success:
-        diagnostic = result.get("diagnostic", {})
-        print(f"Fallo HTTP {response.status_code}. Motivo: {diagnostic.get('reason', 'ver terminal')}. "
-              f"Referencia: {diagnostic.get('requestId', 'sin referencia')}.")
-        if isinstance(result.get("detail"), str):
-            print(result["detail"])
+            for role, description, project, skill in VACANCIES:
+                response = await client.post("/api/cv/chat", json={
+                    "messages": [{"sender": "user", "text": description}],
+                    "profile": PROFILE,
+                    "currentCv": PROFILE,
+                    "stage": 2,
+                    "action": "skip",
+                })
+                result = response.json()
+                if not response.is_success:
+                    diagnostic = result.get("diagnostic", {})
+                    print(f"{role} · HTTP {response.status_code} · {diagnostic.get('reason', 'ver terminal')}")
+                    return 1
+                cv = result.get("cv", {})
+                first_project = cv.get("projects", "").partition("\n")[0]
+                fields = DRAFT_SECTIONS.intersection(cv)
+                if (result.get("draftStatus") != "adapted" or not cv.get("about") or not fields
+                        or not first_project.startswith(project + " — ") or skill not in cv.get("skills", "")):
+                    print(f"{role} · Revisa la adaptación. El borrador no priorizó todos los datos esperados.")
+                    return 1
+                print(f"{role} · CV adaptado con el proyecto y la habilidad esperados.")
+                drafts.append(cv["about"])
+    if drafts[0] == drafts[1]:
+        print("Revisa la redacción de Acerca de mí. Resultó idéntica para ambas vacantes.")
         return 1
-    fields = DRAFT_SECTIONS.intersection(result.get("cv", {}))
-    if result.get("stage") != 4 or not result.get("cvReady") or not fields:
-        print("La petición respondió, pero no produjo un CV estructurado listo para editar.")
-        return 1
-    if result.get("draftStatus") != "adapted" or not result.get("professionalProfile"):
-        print("Se obtuvo un borrador básico. La respuesta no aportó coincidencias suficientes para adaptarlo.")
-        return 1
-    print("CV estructurado generado correctamente. Secciones devueltas: " + ", ".join(sorted(fields)))
     return 0
 
 

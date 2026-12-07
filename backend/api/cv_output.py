@@ -8,13 +8,13 @@ from unicodedata import normalize
 from backend.api.cv_gemini import BLOCKED, GeminiFailure, safe_finish
 
 FIELD_LIMITS = {
-    "fullName": 3500, "email": 3500, "linkedin": 3500, "education": 3500,
+    "academicTitle": 3500, "about": 1200, "education": 3500,
     "experience": 6000, "projects": 6000, "skills": 3500, "certifications": 3500, "languages": 3500,
 }
 DRAFT_SECTIONS = {"education", "experience", "projects", "skills", "certifications", "languages"}
 ALIASES = {
-    "fullname": "fullName", "nombre": "fullName", "nombrecompleto": "fullName",
-    "email": "email", "correo": "email", "linkedin": "linkedin",
+    "academictitle": "academicTitle", "tituloacademico": "academicTitle",
+    "about": "about", "acercademi": "about", "perfilprofesional": "about",
     "education": "education", "educacion": "education", "formacion": "education",
     "experience": "experience", "experiencia": "experience", "experiencialaboral": "experience",
     "projects": "projects", "proyectos": "projects", "proyectosacademicos": "projects",
@@ -31,14 +31,16 @@ ENTRY_FIELDS = {
 SECTION_SCHEMA = {"type": "OBJECT", "properties": {key: {"type": "STRING"} for key in FIELD_LIMITS}}
 TEXT = {"type": "STRING"}
 TEXT_LIST = {"type": "ARRAY", "items": TEXT}
-INTAKE_SCHEMA = {"type": "OBJECT", "properties": {"reply": TEXT, "cv": SECTION_SCHEMA, "interest": TEXT}}
+INTAKE_SCHEMA = {"type": "OBJECT", "properties": {"reply": TEXT, "cv": SECTION_SCHEMA}}
 ADAPTATION_SCHEMA = {"type": "OBJECT", "properties": {
-    "criteria": {"type": "ARRAY", "items": {"type": "OBJECT", "properties": {
-        "quote": TEXT, "kind": TEXT, "evidence": TEXT, "projectIds": TEXT_LIST,
+    "about": TEXT,
+    "projects": {"type": "ARRAY", "items": {"type": "OBJECT", "properties": {
+        "id": TEXT, "description": TEXT,
     }}},
-    "skillGroups": {"type": "ARRAY", "items": {"type": "OBJECT", "properties": {
-        "label": TEXT, "skillIds": TEXT_LIST,
+    "skills": {"type": "ARRAY", "items": {"type": "OBJECT", "properties": {
+        "label": TEXT, "ids": TEXT_LIST,
     }}},
+    "focus": TEXT_LIST,
 }}
 
 
@@ -47,8 +49,7 @@ class GeminiContent:
     reply: str
     fields: dict[str, str]
     reason: str
-    plan: dict[str, list] = field(default_factory=dict)
-    interest: str = ""
+    plan: dict = field(default_factory=dict)
 
 
 def canonical_key(value: str) -> str:
@@ -130,15 +131,15 @@ def read_content(data: object, *, draft: bool) -> GeminiContent:
                     fields[field] = formatted[:FIELD_LIMITS[field]]
         reply = raw.get("reply")
         reply = reply.strip()[:3500] if isinstance(reply, str) else ""
-        interest = raw.get("interest")
-        interest = interest.strip()[:400] if not draft and isinstance(interest, str) else ""
         plan = {key: raw[key] for key in ADAPTATION_SCHEMA["properties"]
                 if draft and isinstance(raw.get(key), list)}
+        if draft and isinstance(raw.get("about"), str) and raw["about"].strip():
+            plan["about"] = raw["about"]
         if draft and not (plan or fields.keys() & DRAFT_SECTIONS):
             failure = GeminiFailure("incomplete", reason="no_draft_sections")
             continue
-        if not plan and not fields and not reply and not interest:
+        if not plan and not fields and not reply:
             failure = GeminiFailure("incomplete", reason="no_recognized_fields")
             continue
-        return GeminiContent(reply, fields, reason, plan, interest)
+        return GeminiContent(reply, fields, reason, plan)
     raise failure

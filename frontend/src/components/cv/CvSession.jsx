@@ -8,7 +8,10 @@ function buildProfile(user) {
     return {
         fullName: [user?.firstName, user?.lastName].filter(Boolean).join(" "),
         email: user?.email || "",
+        phone: user?.phone || "",
         linkedin: user?.linkedin || "",
+        about: user?.about || "",
+        academicTitle: user?.career || "",
         education: [user?.career, user?.university, user?.cycle].filter(Boolean).join(" · "),
         experience: "",
         projects: (user?.projects || []).join("\n"),
@@ -19,18 +22,21 @@ function buildProfile(user) {
 }
 
 function initialSession(profile) {
-    const facts = [profile.fullName, profile.education, profile.email, profile.linkedin,
-        profile.projects && `Proyectos: ${profile.projects}`,
-        profile.skills && `Habilidades: ${profile.skills}`].filter(Boolean);
-    const text = facts.length
-        ? `¡Hola, ${profile.fullName}! Podemos partir de los datos de tu perfil.\n\n${facts.join("\n")}\n\n¿Confirmas estos datos para tu CV o quieres corregir algo?`
-        : "¡Hola! ¿Qué nombre y correo de contacto quieres incluir en tu CV? Si quieres, agrega tu LinkedIn.";
+    const facts = [
+        profile.fullName,
+        profile.education,
+        profile.about && `Acerca de mí\n${profile.about}`,
+        profile.projects && `Proyectos universitarios\n${profile.projects.split("\n").map((project) => `• ${project}`).join("\n")}`,
+        profile.skills && `Habilidades\n${profile.skills}`,
+    ].filter(Boolean).join("\n\n");
+    const intro = facts ? `Revisa los datos que usaremos para tu CV.\n\n${facts}`
+        : "Puedes empezar con los datos disponibles o contarme qué formación, proyecto o habilidad te gustaría incluir.";
+    const text = `${intro}\n\nSi necesitas corregir algo, escríbelo aquí. Escribe CONFIRMO para continuar.`;
     return {
         messages: [{ id: 1, sender: "assistant", text }],
         cv: profile,
-        professionalProfile: "",
         confirmedCv: null,
-        adaptation: {},
+        adaptationNote: "",
         draftStatus: null,
         stage: 1,
         cvReady: false,
@@ -41,13 +47,13 @@ function initialSession(profile) {
 
 function limitFields(cv) {
     return Object.fromEntries(Object.entries(cv).map(([key, value]) => [
-        key, value.slice(0, ["experience", "projects"].includes(key) ? 6000 : 3500),
+        key, value.slice(0, key === "about" ? 1200 : ["experience", "projects"].includes(key) ? 6000 : 3500),
     ]));
 }
 
 export function CvSession({ children }) {
     const { user } = useUser();
-    const account = user?.isLoggedIn && !user.demo && user.password ? user : null;
+    const account = user?.isLoggedIn && !user.demo ? user : null;
     return (
         <Conversation key={account?.accountId || account?.email || "guest"} profile={buildProfile(account)}>
             {children}
@@ -85,12 +91,12 @@ function Conversation({ children, profile }) {
         }
     }, [retryUntil]);
 
-    const send = async (text, action) => {
+    const send = async (text) => {
         if (active.current || Date.now() < retryUntil) return;
         const message = text?.trim();
         if (text !== undefined && (!message || message.length > CV_MESSAGE_LIMIT)) return;
         const messages = message
-            ? [...current.messages, { id: nextId.current++, sender: "user", text: message, action }]
+            ? [...current.messages, { id: nextId.current++, sender: "user", text: message }]
             : current.messages;
         const lastMessage = messages.at(-1);
         if (lastMessage.sender !== "user") return;
@@ -103,15 +109,11 @@ function Conversation({ children, profile }) {
         setSending(true);
         try {
             const result = await sendCvChatMessage({
-                messages: messages.slice(-12).map(({ sender, text }, index, recent) => ({
-                    sender,
-                    text: index < recent.length - 1 && text.length > 4500 ? "[Mensaje largo anterior]" : text,
-                })),
+                messages: [{ sender: lastMessage.sender, text: lastMessage.text }],
                 currentCv: limitFields(current.cv),
                 profile: limitFields(profile),
                 confirmedCv: current.confirmedCv,
-                adaptation: current.adaptation,
-                action: lastMessage.action,
+                adaptationNote: current.adaptationNote,
                 stage: current.stage,
                 cvReady: current.cvReady,
                 offer: current.offer,
@@ -128,11 +130,8 @@ function Conversation({ children, profile }) {
                 }
                 return {
                     ...previous, cv, stage: result.stage, cvReady: result.cvReady,
-                    professionalProfile: typeof result.professionalProfile === "string"
-                        && previous.professionalProfile === current.professionalProfile
-                        ? result.professionalProfile : previous.professionalProfile,
                     confirmedCv: result.confirmedCv ?? previous.confirmedCv,
-                    adaptation: result.adaptation ?? previous.adaptation,
+                    adaptationNote: result.adaptationNote ?? previous.adaptationNote,
                     draftStatus: Object.hasOwn(result, "draftStatus") ? result.draftStatus : previous.draftStatus,
                     offer: Object.hasOwn(result, "offer") ? result.offer : previous.offer,
                     awaitingDescription: result.awaitingDescription ?? previous.awaitingDescription,
@@ -142,11 +141,6 @@ function Conversation({ children, profile }) {
         } catch (failure) {
             if (!controller.signal.aborted) {
                 setError(failure.message);
-                if (Object.hasOwn(failure, "offer")) {
-                    setSession((previous) => ({
-                        ...previous, offer: failure.offer, awaitingDescription: failure.awaitingDescription,
-                    }));
-                }
                 if (failure.retryAfter) setRetryUntil(Date.now() + failure.retryAfter * 1000);
             }
         } finally {
@@ -172,14 +166,10 @@ function Conversation({ children, profile }) {
         ...previous, cv: { ...previous.cv, [key]: value },
     }));
 
-    const editProfessionalProfile = (professionalProfile) => setSession((previous) => ({
-        ...previous, professionalProfile,
-    }));
-
     return (
         <CvContext.Provider value={{
             ...current, sending, error, retryLocked: retryUntil > 0, opened, setOpened, input, setInput,
-            send, reset, edit, editProfessionalProfile,
+            send, reset, edit,
         }}>
             {children}
         </CvContext.Provider>

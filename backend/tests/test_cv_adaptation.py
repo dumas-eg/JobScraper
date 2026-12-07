@@ -1,66 +1,57 @@
-import copy
 import unittest
 
 from backend.api.cv_adaptation import build_draft
-from backend.api.cv_offers import Vacancy
 
 
-class TestAdaptationEvidence(unittest.TestCase):
-    def test_other_career_uses_domain_categories_and_confirmed_project(self):
+class TestAdaptation(unittest.TestCase):
+    def test_conceptual_project_match_and_categories_for_another_career(self):
         facts = {
             "fullName": "Elena Ejemplo", "education": "Nutrición",
             "skills": "Antropometría, Excel, Educación alimentaria",
             "projects": "Taller comunitario — Preparé materiales de educación alimentaria",
         }
-        offer = Vacancy(source="manual", title="Prácticas de nutrición comunitaria",
-                        description="Requisitos: antropometría y licencia profesional. "
-                                    "Funciones: capacitar en educación alimentaria.")
         plan = {
-            "criteria": [
-                {"quote": "antropometría", "kind": "requirement"},
-                {"quote": "licencia profesional", "kind": "requirement"},
-                {"quote": "capacitar en educación alimentaria", "kind": "function", "projectIds": ["P1"]},
-                {"quote": "cirugía clínica", "kind": "requirement"},
-            ],
-            "skillGroups": [
-                {"label": "Evaluación nutricional", "skillIds": ["H1"]},
-                {"label": "Intervención comunitaria", "skillIds": ["H3", "H4"]},
-                {"label": "Herramientas de registro", "skillIds": ["H2", "H1"]},
-            ],
+            "about": "Me apoyo en mi formación en Nutrición y en educación alimentaria para preparar actividades comprensibles en espacios comunitarios.",
+            "projects": [{"id": "P1", "description": "Preparé materiales para una actividad de educación alimentaria en la comunidad."}],
+            "skills": [{"label": "Intervención comunitaria", "ids": ["H3", "H99"]},
+                       {"label": "Evaluación nutricional", "ids": ["H1", "H3"]}],
+            "focus": ["H3"],
         }
-        before = copy.deepcopy(facts)
-        result = build_draft(facts, offer, plan, "Nutrición comunitaria")
-        self.assertEqual(result.status, "adapted")
-        self.assertIn("Evaluación nutricional: Antropometría", result.fields["skills"])
-        self.assertEqual(result.fields["skills"].count("Antropometría"), 1)
-        self.assertEqual(result.fields["projects"], facts["projects"])
-        self.assertIn("licencia profesional", result.reply)
-        self.assertNotIn("licencia profesional", result.summary)
-        self.assertNotIn("cirugía clínica", result.reply)
-        self.assertEqual(facts, before)
+        draft = build_draft(facts, plan, "")
+        self.assertEqual(draft.status, "adapted")
+        self.assertTrue(draft.fields["skills"].startswith("Intervención comunitaria: Educación alimentaria"))
+        self.assertEqual(draft.fields["skills"].count("Educación alimentaria"), 1)
+        self.assertIn("para una actividad", draft.fields["projects"])
+        self.assertNotIn("para una actividad", facts["projects"])
 
-    def test_incomplete_profile_and_partial_plan_stay_basic(self):
-        facts = {"fullName": "María Ejemplo", "education": "Derecho"}
-        offer = Vacancy(source="manual", description="Requisitos: inglés avanzado y prácticas en litigación.")
-        plan = {"criteria": [{"quote": "inglés avanzado", "kind": "requirement"}],
-                "skillGroups": [{"label": "Idiomas", "skillIds": ["H1"]}]}
-        for analysis in (plan, {"skillGroups": []}, {}):
-            result = build_draft(facts, offer, analysis, "")
-            self.assertEqual(result.status, "basic")
-            self.assertEqual(result.fields, facts)
-            self.assertEqual(result.summary, "")
-        self.assertIn("inglés avanzado", build_draft(facts, offer, plan, "").reply)
-
-    def test_unrelated_project_and_similar_skill_do_not_accredit_requirement(self):
-        facts = {"fullName": "Eva Ejemplo", "skills": "Java, Excel", "projects": "Feria de ciencias"}
-        offer = Vacancy(source="manual", description="Requisitos: JavaScript y Excel avanzado.")
-        plan = {"criteria": [
-            {"quote": "JavaScript", "projectIds": ["P1"], "evidence": "Desarrollé el portal en JavaScript"},
-            {"quote": "Excel avanzado"},
+    def test_unconfirmed_projects_tools_and_metrics_are_ignored(self):
+        facts = {"projects": "Sistema de reservas", "skills": "Python, SQL"}
+        note = "Creé un formulario en el sistema de reservas."
+        plan = {"about": "Experta en Python y Docker", "focus": ["H99"], "projects": [
+            {"id": "P99", "description": "Proyecto inventado"},
+            {"id": "P1", "description": "Aumenté en 20% la conversión usando Git."},
         ]}
-        result = build_draft(facts, offer, plan, "")
+        draft = build_draft(facts, plan, note)
+        self.assertEqual(draft.status, "basic")
+        self.assertEqual(draft.fields["projects"], facts["projects"])
+        self.assertEqual(draft.fields["about"], "")
+        self.assertIn("Bases de datos: SQL", draft.fields["skills"])
+        self.assertNotIn("Git", draft.fields["skills"])
+        unsupported = {"projects": [{"id": "P1", "description": "Implementé una integración con pagos electrónicos."}]}
+        self.assertEqual(build_draft(facts, unsupported, "").fields["projects"], facts["projects"])
+
+    def test_valid_partial_description_is_kept_even_when_about_is_missing(self):
+        facts = {"projects": "Sistema de reservas", "skills": ""}
+        plan = {"projects": [{"id": "P1", "description": "Proyecto académico orientado a la gestión de reservas."}]}
+        result = build_draft(facts, plan, "")
         self.assertEqual(result.status, "adapted")
-        self.assertIn("Prioricé Excel porque la vacante menciona esas habilidades.", result.reply)
-        self.assertIn("«JavaScript», «Excel avanzado»", result.reply)
-        self.assertNotIn("JavaScript", result.summary)
-        self.assertNotIn("Feria de ciencias", result.summary)
+        self.assertEqual(result.fields["projects"],
+                         "Sistema de reservas — Proyecto académico orientado a la gestión de reservas.")
+
+    def test_incomplete_profile_can_produce_an_editable_basic_draft(self):
+        facts = {"fullName": "Sara Ejemplo", "education": "Historia"}
+        for plan in ({}, {"skills": [{"label": "Herramientas", "ids": ["H1"]}], "focus": ["H1"]}):
+            result = build_draft(facts, plan, "")
+            self.assertEqual(result.status, "basic")
+            self.assertEqual(result.fields["education"], facts["education"])
+            self.assertIn("reintentar", result.reply)

@@ -22,6 +22,9 @@ function ProfileForm() {
         firstName: user?.firstName || "",
         lastName: user?.lastName || "",
         location: user?.location || "",
+        phone: user?.phone || "",
+        linkedin: user?.linkedin || "",
+        about: user?.about || "",
         university: user?.university || "",
         faculty: user?.faculty || "",
         career: user?.career || "",
@@ -80,6 +83,9 @@ function ProfileForm() {
             firstName: form.firstName.trim(),
             lastName: form.lastName.trim(),
             location: form.location.trim(),
+            phone: form.phone.trim(),
+            linkedin: form.linkedin.trim(),
+            about: form.about.trim(),
             university: form.university,
             faculty: form.faculty,
             career: form.career,
@@ -141,6 +147,16 @@ function ProfileForm() {
                             <label className="jm-profile-editfield jm-profile-editfield-full">
                                 <span>Ubicación</span>
                                 <LocationInput value={form.location} onChange={(value) => update("location", value)} />
+                            </label>
+                            <label className="jm-profile-editfield">
+                                <span>Teléfono</span>
+                                <input type="tel" autoComplete="tel" maxLength={80} value={form.phone}
+                                    onChange={(e) => update("phone", e.target.value)} />
+                            </label>
+                            <label className="jm-profile-editfield">
+                                <span>LinkedIn</span>
+                                <input type="text" autoComplete="url" maxLength={500} value={form.linkedin}
+                                    onChange={(e) => update("linkedin", e.target.value)} />
                             </label>
                         </div>
                     </section>
@@ -233,6 +249,15 @@ function ProfileForm() {
                                 </select>
                             </label>
                         </div>
+                    </section>
+
+                    <section className="jm-profile-card jm-profile-wide" aria-labelledby="jm-profile-about">
+                        <h2 className="jm-filters-title" id="jm-profile-about">Acerca de mí</h2>
+                        <label className="jm-profile-editfield">
+                            <textarea aria-labelledby="jm-profile-about" rows={4} maxLength={1200}
+                                placeholder="Cuéntanos brevemente sobre ti, tus intereses profesionales, tus fortalezas y aquello que te gustaría aprender o desarrollar."
+                                value={form.about} onChange={(e) => update("about", e.target.value)} />
+                        </label>
                     </section>
 
                     <ProfileDetails projects={user.projects} skills={user.skills}

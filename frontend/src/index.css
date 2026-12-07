@@ -1568,8 +1568,17 @@ body {
   background-color: var(--bg-app);
 }
 
-/* Plantilla de CV y editor */
+/* Plantilla del CV y editor */
+.jm-cv-chat-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 16px;
+}
+
 .jm-cv-document {
+  --cv-sidebar-width: 27.55%;
+  --cv-column-gap: 5%;
   max-width: 760px;
   margin: 0 auto;
   padding: clamp(14px, 4vw, 36px);
@@ -1577,54 +1586,115 @@ body {
   color: #000;
   border-radius: 8px;
   box-shadow: var(--shadow-md);
-  font-family: Georgia, "Times New Roman", serif;
-  font-size: 11pt;
+  font-family: Arial, Helvetica, sans-serif;
+  font-size: 10.5pt;
   line-height: 1.3;
   overflow-wrap: anywhere;
 }
 
 .jm-cv-document-header {
-  text-align: center;
+  border-bottom: 1px solid currentColor;
+  padding-bottom: 12pt;
+  margin-bottom: 16pt;
   break-inside: avoid;
+  break-after: avoid;
 }
 
 .jm-cv-doc-title {
   margin: 0;
-  font-size: 19pt;
+  font-size: 25pt;
+  line-height: 1.12;
   font-weight: 700;
   color: inherit;
 }
 
+.jm-cv-academic-title {
+  margin: 5pt 0 0;
+  font-size: 11pt;
+}
+
+.jm-cv-columns:has(.jm-cv-sidebar) {
+  display: grid;
+  grid-template-columns: minmax(0, var(--cv-sidebar-width)) minmax(0, 1fr);
+  gap: var(--cv-column-gap);
+  align-items: start;
+}
+
+.jm-cv-sidebar,
+.jm-cv-main {
+  min-width: 0;
+}
+
 .jm-cv-contact {
-  margin: 4px 0 0;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  font-size: 9pt;
 }
 
-.jm-cv-section {
-  margin-top: 18pt;
+.jm-cv-contact li {
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+  margin-top: 8pt;
 }
 
-.jm-cv-document-header + .jm-cv-section {
-  margin-top: 24pt;
+.jm-cv-contact svg {
+  flex: none;
+  width: 11px;
+  height: 11px;
+  margin-top: 2px;
+}
+
+.jm-cv-contact li > span:last-child {
+  min-width: 0;
+}
+
+.jm-cv-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.jm-cv-section + .jm-cv-section {
+  margin-top: 14pt;
 }
 
 .jm-cv-section-title {
   margin: 0 0 6pt;
-  padding-bottom: 2px;
+  padding-bottom: 3pt;
   border-bottom: 1px solid currentColor;
-  font-size: 11pt;
+  font-size: 10pt;
   font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
   color: inherit;
   break-after: avoid;
 }
 
-.jm-cv-value {
-  margin: 0 0 3px;
-  orphans: 2;
-  widows: 2;
+.jm-cv-project {
+  margin-bottom: 6pt;
+  break-inside: avoid;
 }
 
+.jm-cv-project h3 {
+  font-size: inherit;
+  margin: 0 0 2pt;
+  break-after: avoid;
+}
+
+.jm-cv-project:last-child,
 .jm-cv-value:last-child {
   margin-bottom: 0;
+}
+
+.jm-cv-value {
+  margin: 0 0 3pt;
+  orphans: 2;
+  widows: 2;
 }
 
 .jm-cv-editor {
@@ -1990,6 +2060,21 @@ body {
     border-radius: 0;
     max-width: none;
     padding: 0;
+  }
+
+
+  .jm-cv-columns:has(.jm-cv-sidebar) {
+    display: flow-root;
+  }
+
+  .jm-cv-sidebar {
+    float: left;
+    width: var(--cv-sidebar-width);
+    break-inside: avoid;
+  }
+
+  .jm-cv-sidebar + .jm-cv-main {
+    margin-left: calc(var(--cv-sidebar-width) + var(--cv-column-gap));
   }
 
   .jm-page-title {
@@ -2605,6 +2690,7 @@ body {
 }
 
 .jm-profile-editfield input,
+.jm-profile-editfield textarea,
 .jm-profile-editfield select {
   width: 100%;
   padding: 10px 12px;
@@ -2618,7 +2704,12 @@ body {
   transition: all var(--transition-fast);
 }
 
+.jm-profile-editfield textarea {
+  resize: vertical;
+}
+
 .jm-profile-editfield input:focus,
+.jm-profile-editfield textarea:focus,
 .jm-profile-editfield select:focus {
   border-color: var(--primary);
   box-shadow: 0 0 0 3px var(--primary-light);

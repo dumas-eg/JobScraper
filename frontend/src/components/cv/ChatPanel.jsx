@@ -2,7 +2,7 @@ import { useRef, useEffect } from "react";
 import { CV_MESSAGE_LIMIT } from "../../services/gemini";
 
 export function ChatPanel({
-    messages, text, onChangeText, onSend, onRetry, onGenerate, hasQuestion,
+    messages, text, onChangeText, onSend, onRetry, actions,
     sending, error, retryLocked, onMinimize, onReset,
 }) {
     const messagesRef = useRef(null);
@@ -61,11 +61,14 @@ export function ChatPanel({
                 </p>
             )}
 
-            {onGenerate && !error && (
-                <div className="jm-chat-inputbar">
-                    <button type="button" className="jm-regen-btn" onClick={onGenerate} disabled={sending || retryLocked}>
-                        {hasQuestion ? "Omitir preguntas y generar CV" : "Generar CV"}
-                    </button>
+            {actions.length > 0 && !error && (
+                <div className="jm-cv-chat-actions">
+                    {actions.map(([label, message]) => (
+                        <button key={label} type="button" className="jm-regen-btn" disabled={sending || retryLocked}
+                            onClick={() => { onSend(message); onChangeText(""); }}>
+                            {label}
+                        </button>
+                    ))}
                 </div>
             )}
 
