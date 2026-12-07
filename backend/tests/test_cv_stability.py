@@ -92,7 +92,7 @@ class TestCvStability(unittest.TestCase):
         })
         if response.is_success:
             body = response.json()
-            for key in ("stage", "confirmedCv", "offer", "awaitingDescription", "adaptationNote", "cvReady"):
+            for key in ("stage", "confirmedCv", "offer", "offerUrl", "awaitingDescription", "adaptationNote", "cvReady"):
                 if key in body:
                     self.state[key] = body[key]
             self.cv.update(body.get("cv", {}))
@@ -106,12 +106,17 @@ class TestCvStability(unittest.TestCase):
 
     def test_same_profile_two_offers_and_one_question_per_offer(self):
         calls = []
+        software_link = CT_URL + "?origen=explorador#detalle"
+        data_link = LI_URL + "?trackingId=prueba#descripcion"
 
         def provider(request):
             if request.method == "GET":
                 return catalog("gemini-3.5-flash")
             body, state = provider_input(request)
             calls.append(state)
+            self.assertNotIn("offerUrl", state)
+            self.assertNotIn(software_link, body["contents"][0]["parts"][0]["text"])
+            self.assertNotIn(data_link, body["contents"][0]["parts"][0]["text"])
             self.assertEqual(state["projects"], PROFILE["projects"].splitlines())
             self.assertEqual(state["skills"], PROFILE["skills"].split(", "))
             for key in ("fullName", "email", "phone", "linkedin"):
@@ -134,13 +139,15 @@ class TestCvStability(unittest.TestCase):
                                                description=DATA), "search_cache"),
         ])))
         self.assertEqual(self.send("¡Sí, confirmo mis datos!").json()["stage"], 2)
-        question = self.send(CT_URL).json()
+        question = self.send(software_link).json()
         self.assertEqual(question["stage"], 3)
+        self.assertEqual(question["offerUrl"], software_link)
         self.assertIn("Full Stack", question["reply"])
         self.assertIn("GENERAR CV", question["reply"])
         self.assertFalse(calls)
         software = self.send("Preparé el formulario de reserva con React.").json()
         self.assertEqual(software["stage"], 4)
+        self.assertEqual(software["offerUrl"], software_link)
         self.assertEqual(software["draftStatus"], "adapted")
         self.assertIn("formulario de reserva de aulas con React", software["cv"]["projects"])
         self.assertNotIn("Dashboard", software["cv"]["projects"])
@@ -149,9 +156,10 @@ class TestCvStability(unittest.TestCase):
         self.assertNotIn("?", software["reply"])
 
         self.cv.update(projects="Proyecto cambiado en el editor", skills="Habilidad editada", about="Texto editado")
-        self.assertEqual(self.send(LI_URL).json()["stage"], 3)
+        self.assertEqual(self.send(data_link).json()["stage"], 3)
         data = self.send("¿Generar el CV?").json()
         self.assertEqual(data["draftStatus"], "adapted")
+        self.assertEqual(data["offerUrl"], data_link)
         self.assertTrue(data["cv"]["projects"].startswith("Dashboard empresarial —"))
         self.assertNotIn("Plataforma de reservas", data["cv"]["projects"])
         self.assertTrue(data["cv"]["skills"].startswith("Visualización y análisis: Power BI, Excel"))
@@ -160,6 +168,7 @@ class TestCvStability(unittest.TestCase):
         self.assertEqual(data["confirmedCv"]["projects"], PROFILE["projects"])
         self.assertEqual(data["confirmedCv"]["about"], PROFILE["about"])
         self.assertEqual(lookup.await_count, 2)
+        self.assertEqual([call.args[0] for call in lookup.await_args_list], [CT_URL, LI_URL])
         self.assertEqual(len(calls), 2)
 
     def test_corrections_keep_stage_one_and_contact_stays_local(self):
@@ -209,6 +218,11 @@ class TestCvStability(unittest.TestCase):
         draft = self.send("Omitir pregunta").json()
         self.assertTrue(draft["cvReady"])
         self.assertEqual(draft["adaptationNote"], "")
+        self.assertEqual(draft["offerUrl"], LI_URL)
+
+        manual = self.send("Descripción de la oferta: mantenimiento de aplicaciones web con React.").json()
+        self.assertIsNone(manual["offerUrl"])
+        self.assertIsNone(self.send("GENERAR CV").json()["offerUrl"])
 
     def test_rejects_internal_addresses_and_redirects(self):
         requested = []
@@ -222,10 +236,15 @@ class TestCvStability(unittest.TestCase):
                         "https://www.linkedin.com@evil.test/jobs/view/1234/",
                         "https://www.linkedin.com:8000/jobs/view/1234/",
                         "https://www.linkedin.com/jobs/view/%2e%2e/1234/"):
-            self.assertTrue(self.send(address).json()["awaitingDescription"])
+            result = self.send(address).json()
+            self.assertTrue(result["awaitingDescription"])
+            self.assertIsNone(result["offerUrl"])
         self.assertEqual(requested, [])
         self.assertTrue(self.send(LI_URL).json()["awaitingDescription"])
         self.assertEqual(requested, [LI_URL])
+        http_offer = self.send(LI_URL.replace("https://", "http://")).json()
+        self.assertTrue(http_offer["awaitingDescription"])
+        self.assertIsNone(http_offer["offerUrl"])
 
     def test_timeout_truncation_and_retry_of_supplement(self):
         attempts = []

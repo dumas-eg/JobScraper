@@ -109,6 +109,7 @@ class ChatRequest(BaseModel):
     stage: Stage = 1
     cvReady: bool = False
     offer: Vacancy | None = None
+    offerUrl: str | None = None
     awaitingDescription: bool = False
 
 
@@ -121,7 +122,14 @@ class ChatResponse(BaseModel):
     adaptationNote: str = ""
     draftStatus: Literal["basic", "adapted"] | None = None
     offer: Vacancy | None = None
+    offerUrl: str | None = None
     awaitingDescription: bool = False
+
+
+def original_offer_url(value: str | None) -> str | None:
+    if value and value.lower().startswith("https://") and allowed_url(value):
+        return value
+    return None
 
 
 def known_facts(chat: ChatRequest) -> dict[str, str]:
@@ -233,6 +241,8 @@ async def chat_cv(chat: ChatRequest, request: Request):
 
 async def adapt_to_offer(chat: ChatRequest, text: str, facts: dict, request: Request, request_id: str):
     offer = chat.offer
+    previous_offer_url = original_offer_url(chat.offerUrl)
+    offer_url = previous_offer_url
     link = find_link(text)
     url = allowed_url(link) if link else None
     instruction = phrase(text)
@@ -245,19 +255,23 @@ async def adapt_to_offer(chat: ChatRequest, text: str, facts: dict, request: Req
             logger.info("CV %s offer outcome=%s", request_id, lookup.outcome)
         if link:
             retrieved = lookup.vacancy if lookup else None
+            offer_url = original_offer_url(text) or original_offer_url(link)
         else:
             retrieved = vacancy("manual", "", "", text) if (
                 not command and len(text) >= 20 and (chat.awaitingDescription or MANUAL_OFFER.match(text))
             ) else None
+            if not chat.awaitingDescription:
+                offer_url = None
         if retrieved is None:
             reply = ("No pude obtener suficiente información. Pega la descripción o los requisitos de la vacante."
                      if link or chat.awaitingDescription else LINK_REQUEST)
-            return ChatResponse(reply=reply, stage=2, cvReady=False, offer=None,
+            return ChatResponse(reply=reply, stage=2, cvReady=False, offer=None, offerUrl=offer_url,
                                 awaitingDescription=bool(link or chat.awaitingDescription))
-        if retrieved == offer and chat.stage == 3:
+        same_offer = retrieved == offer and offer_url == previous_offer_url
+        if same_offer and chat.stage == 3:
             return ChatResponse(reply="Ya tengo esa vacante. Puedes responder o escribir GENERAR CV.",
                                 stage=3, cvReady=False)
-        if retrieved == offer and chat.stage == 4 and not generate_now:
+        if same_offer and chat.stage == 4 and not generate_now:
             return ChatResponse(reply="El borrador ya corresponde a esta vacante. Puedes editarlo o regenerarlo.",
                                 stage=4, cvReady=chat.cvReady)
         offer = retrieved
@@ -267,7 +281,7 @@ async def adapt_to_offer(chat: ChatRequest, text: str, facts: dict, request: Req
             return ChatResponse(
                 reply=(f"{intro} ¿Qué hiciste o qué herramientas utilizaste en un proyecto relacionado? "
                        "Si prefieres usar tu perfil actual, escribe GENERAR CV."),
-                stage=3, cvReady=False, offer=offer, awaitingDescription=False,
+                stage=3, cvReady=False, offer=offer, offerUrl=offer_url, awaitingDescription=False,
                 adaptationNote="", draftStatus=None, confirmedCv=CvFields(**facts),
             )
         note = ""
@@ -292,6 +306,6 @@ async def adapt_to_offer(chat: ChatRequest, text: str, facts: dict, request: Req
     logger.info("CV %s adaptation=%s", request_id, draft.status)
     return ChatResponse(
         reply=draft.reply, stage=4, cvReady=True, cv=CvFields(**draft.fields),
-        confirmedCv=CvFields(**facts), offer=offer, awaitingDescription=False,
+        confirmedCv=CvFields(**facts), offer=offer, offerUrl=offer_url, awaitingDescription=False,
         adaptationNote=note, draftStatus=draft.status,
     )

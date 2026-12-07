@@ -1,17 +1,37 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CvDocument, CV_CONTACT, CV_SECTIONS } from "./CvDocument";
 
 // Panel derecho (60%): borrador de CV controlado por CvAssistant (Gemini + edición manual)
 // Mientras cvReady sea false se muestra un placeholder (el asistente aún recolecta datos).
 export function CvPreviewPanel({
-    cv, onChangeCv, onRegenerate, regenerating = false, cvReady = false, draftStatus,
+    cv, onChangeCv, onRegenerate, regenerating = false, cvReady = false, draftStatus, offerUrl,
 }) {
     const [editing, setEditing] = useState(false);
+    const options = useRef(null);
     const fields = [["fullName", "Nombre completo"], ["academicTitle", "Carrera o condición académica"],
         ...CV_CONTACT, ...CV_SECTIONS];
 
     // Abre el diálogo de impresión del navegador (Guardar como PDF)
     const handleDownload = () => window.print();
+
+    useEffect(() => {
+        const menu = options.current;
+        if (!menu) return;
+        const closeOutside = (event) => {
+            if (!menu.contains(event.target)) menu.open = false;
+        };
+        document.addEventListener("pointerdown", closeOutside);
+        document.addEventListener("focusin", closeOutside);
+        return () => {
+            document.removeEventListener("pointerdown", closeOutside);
+            document.removeEventListener("focusin", closeOutside);
+        };
+    }, [cvReady]);
+
+    const closeOptions = () => {
+        options.current.open = false;
+        options.current.querySelector("summary").focus();
+    };
 
     return (
         <section className="jm-cv-panel" aria-label="Borrador de CV">
@@ -29,17 +49,23 @@ export function CvPreviewPanel({
                             onClick={() => setEditing(!editing)}>
                             {editing ? "Cerrar editor" : "Editar borrador"}
                         </button>
-                        <button
-                            type="button"
-                            className="jm-regen-btn"
-                            onClick={onRegenerate}
-                            disabled={regenerating}
-                        >
-                            Regenerar con IA
-                        </button>
-                        <button type="button" className="jm-details-btn jm-pdf-btn" onClick={handleDownload}>
-                            Descargar PDF
-                        </button>
+                        <details className="jm-cv-more" ref={options} onKeyDown={(event) => {
+                            if (event.key === "Escape" && event.currentTarget.open) closeOptions();
+                        }}>
+                            <summary className="jm-regen-btn jm-cv-more-toggle" aria-label="Más opciones del CV">
+                                <svg width="20" height="20" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                                    <circle cx="4" cy="10" r="1.5" />
+                                    <circle cx="10" cy="10" r="1.5" />
+                                    <circle cx="16" cy="10" r="1.5" />
+                                </svg>
+                            </summary>
+                            <div className="jm-cv-more-actions">
+                                <button type="button" className="jm-regen-btn" disabled={regenerating}
+                                    onClick={() => { closeOptions(); onRegenerate(); }}>
+                                    Regenerar con IA
+                                </button>
+                            </div>
+                        </details>
                     </div>
                 )}
             </header>
@@ -86,6 +112,21 @@ export function CvPreviewPanel({
                     </div>
                 )}
             </div>
+            {cvReady && (
+                <footer className="jm-cv-footer">
+                    <p>¿Listo para postular?</p>
+                    <div className="jm-cv-actions">
+                        <button type="button" className="jm-regen-btn" onClick={handleDownload}>Descargar PDF</button>
+                        {offerUrl ? (
+                            <a className="jm-details-btn" href={offerUrl} target="_blank" rel="noopener noreferrer">
+                                Ir a postular
+                            </a>
+                        ) : (
+                            <button type="button" className="jm-details-btn" disabled>Ir a postular</button>
+                        )}
+                    </div>
+                </footer>
+            )}
         </section>
     );
 }

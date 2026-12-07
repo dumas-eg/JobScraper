@@ -41,6 +41,7 @@ function initialSession(profile) {
         stage: 1,
         cvReady: false,
         offer: null,
+        offerUrl: null,
         awaitingDescription: false,
     };
 }
@@ -117,6 +118,7 @@ function Conversation({ children, profile }) {
                 stage: current.stage,
                 cvReady: current.cvReady,
                 offer: current.offer,
+                offerUrl: current.offerUrl,
                 awaitingDescription: current.awaitingDescription,
             }, controller.signal);
             if (controller.signal.aborted) return;
@@ -134,6 +136,7 @@ function Conversation({ children, profile }) {
                     adaptationNote: result.adaptationNote ?? previous.adaptationNote,
                     draftStatus: Object.hasOwn(result, "draftStatus") ? result.draftStatus : previous.draftStatus,
                     offer: Object.hasOwn(result, "offer") ? result.offer : previous.offer,
+                    offerUrl: Object.hasOwn(result, "offerUrl") ? result.offerUrl : previous.offerUrl,
                     awaitingDescription: result.awaitingDescription ?? previous.awaitingDescription,
                     messages: [...previous.messages, reply],
                 };

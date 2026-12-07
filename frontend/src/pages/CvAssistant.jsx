@@ -7,7 +7,7 @@ import { useCvSession } from "../components/cv/CvSession";
 export function CvAssistant() {
     const {
         cv, cvReady, messages, sending, error,
-        retryLocked, input, setInput, send, edit, reset, setOpened, draftStatus, offer, stage,
+        retryLocked, input, setInput, send, edit, reset, setOpened, draftStatus, offer, offerUrl, stage,
     } = useCvSession();
     const navigate = useNavigate();
 
@@ -25,8 +25,8 @@ export function CvAssistant() {
                 onReset={() => {
                     if (window.confirm("¿Reiniciar la conversación y borrar su borrador?")) reset();
                 }} />
-            <CvPreviewPanel cv={cv} cvReady={cvReady} draftStatus={draftStatus} onChangeCv={edit} regenerating={sending || retryLocked}
-                onRegenerate={() => send("GENERAR CV")} />
+            <CvPreviewPanel cv={cv} cvReady={cvReady} draftStatus={draftStatus} offerUrl={offerUrl}
+                onChangeCv={edit} regenerating={sending || retryLocked} onRegenerate={() => send("GENERAR CV")} />
         </div>
     );
 }
